@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
-import { Bell, CheckCheck, Menu, Search, X } from 'lucide-react';
+import { Bell, CheckCheck, LogOut, Menu, Search, X } from 'lucide-react';
 import type { DashboardTimeframe, NotificationItem } from '../types';
 
 const TIMEFRAMES: DashboardTimeframe[] = ['7D', '30D', '90D'];
@@ -17,6 +17,7 @@ export interface DashboardHeaderProps {
   onTimeframeChange: (timeframe: DashboardTimeframe) => void;
   onSearchChange: (query: string) => void;
   onMarkAllRead: () => void;
+  onSignOut?: () => void;
 }
 
 export function DashboardHeader({
@@ -32,6 +33,7 @@ export function DashboardHeader({
   onTimeframeChange,
   onSearchChange,
   onMarkAllRead,
+  onSignOut,
 }: DashboardHeaderProps) {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const popoverRef = useRef<HTMLDivElement>(null);
@@ -169,6 +171,16 @@ export function DashboardHeader({
               </span>
             </span>
           </div>
+
+          <button
+            type="button"
+            onClick={onSignOut}
+            aria-label="Sign out"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+          >
+            <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+            <span className="hidden sm:inline">Sign out</span>
+          </button>
         </div>
       </div>
 

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { CheckCircle2, Filter, Info, X } from 'lucide-react';
 import { DashboardSidebar } from './layout/DashboardSidebar';
 import { DashboardHeader } from './layout/DashboardHeader';
+import { AuthPanel } from './auth/AuthPanel';
 import { KpiCardsRow } from './widgets/KpiCardsRow';
 import { RevenueChartCard } from './widgets/RevenueChartCard';
 import { ActivityFeedCard } from './widgets/ActivityFeedCard';
@@ -159,7 +160,12 @@ export function AdminDashboard({
   notifications,
   usage,
   onUpgradePlan,
+  initialView = 'dashboard',
+  initialAuthMode = 'sign-in',
+  onSignOut,
+  onAuthSubmit,
 }: AdminDashboardProps) {
+  const [view, setView] = useState<'dashboard' | 'auth'>(initialView);
   const [activeSection, setActiveSection] = useState<NavSectionId>('overview');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -440,6 +446,18 @@ export function AdminDashboard({
       );
   }
 
+  if (view === 'auth') {
+    return (
+      <AuthPanel
+        brandName={brandName}
+        workspaceLabel={workspaceLabel}
+        initialMode={initialAuthMode}
+        onSubmit={onAuthSubmit}
+        onBackToDashboard={() => setView('dashboard')}
+      />
+    );
+  }
+
   return (
     <div
       data-inspect-label="AdminDashboard"
@@ -479,6 +497,11 @@ export function AdminDashboard({
           onTimeframeChange={setTimeframe}
           onSearchChange={setSearchQuery}
           onMarkAllRead={markAllRead}
+          onSignOut={() => {
+            setMobileMenuOpen(false);
+            setView('auth');
+            onSignOut?.();
+          }}
         />
 
         <main
