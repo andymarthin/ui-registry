@@ -140,7 +140,7 @@ export function DashboardHeader({
                         <p className="mt-0.5 text-xs leading-relaxed text-slate-500">
                           {item.description}
                         </p>
-                        <p className="mt-1 text-[11px] text-slate-400">
+                        <p className="mt-1 text-[11px] text-slate-500">
                           {item.timeAgo}
                         </p>
                       </div>

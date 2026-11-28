@@ -53,21 +53,21 @@ function Sparkline({ values, positive }: { values: number[]; positive: boolean }
     <svg
       viewBox={`0 0 ${SPARK_W} ${SPARK_H}`}
       preserveAspectRatio="none"
-      className="h-10 w-full"
+      className="h-10 w-full text-blue-600"
       role="img"
       aria-label={empty ? 'No trend data' : positive ? 'Upward trend' : 'Downward trend'}
     >
       <defs>
         <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#3b82f6" stopOpacity="0.25" />
-          <stop offset="100%" stopColor="#3b82f6" stopOpacity="0" />
+          <stop offset="0%" stopColor="currentColor" stopOpacity="0.25" />
+          <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
         </linearGradient>
       </defs>
       {area && <path d={area} fill={`url(#${gradId})`} />}
       <path
         d={line}
         fill="none"
-        stroke={empty ? '#cbd5e1' : '#2563eb'}
+        stroke={empty ? '#cbd5e1' : 'currentColor'}
         strokeWidth="1.75"
         strokeDasharray={empty ? '3 3' : undefined}
         strokeLinecap="round"

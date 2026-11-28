@@ -157,6 +157,8 @@ export function AdminDashboard({
   orders,
   activities,
   notifications,
+  usage,
+  onUpgradePlan,
 }: AdminDashboardProps) {
   const [activeSection, setActiveSection] = useState<NavSectionId>('overview');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -240,7 +242,11 @@ export function AdminDashboard({
     />
   );
   const table = (
-    <OrdersTableCard orders={orders} externalSearchQuery={searchQuery} />
+    <OrdersTableCard
+      orders={orders}
+      externalSearchQuery={searchQuery}
+      compact={compactTables}
+    />
   );
 
   const chartAndFeed = (
@@ -374,7 +380,7 @@ export function AdminDashboard({
                 >
                   {formatCurrency(tile.value)}
                 </p>
-                <p className="mt-1 text-xs text-slate-400">{tile.hint}</p>
+                <p className="mt-1 text-xs text-slate-500">{tile.hint}</p>
               </div>
             ))}
           </section>
@@ -449,6 +455,14 @@ export function AdminDashboard({
         onSelectSection={selectSection}
         onToggleCollapsed={() => setSidebarCollapsed((v) => !v)}
         onCloseMobile={() => setMobileMenuOpen(false)}
+        usage={usage}
+        onUpgradePlan={
+          onUpgradePlan ??
+          (() =>
+            setToastMessage(
+              `Plan upgrade requested — opening billing options for ${workspaceLabel}.`,
+            ))
+        }
       />
 
       <div className="flex min-w-0 flex-1 flex-col">

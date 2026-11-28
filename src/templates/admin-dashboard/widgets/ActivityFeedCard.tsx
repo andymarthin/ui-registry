@@ -85,7 +85,7 @@ export function ActivityFeedCard({ activities, onQuickAction }: ActivityFeedCard
                       <CatIcon className="size-3" aria-hidden="true" />
                       {item.category}
                     </span>
-                    <span className="text-xs text-slate-400">{item.timeAgo}</span>
+                    <span className="text-xs text-slate-500">{item.timeAgo}</span>
                   </div>
                 </div>
               </li>

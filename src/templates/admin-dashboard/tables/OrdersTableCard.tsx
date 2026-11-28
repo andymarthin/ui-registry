@@ -13,6 +13,7 @@ import type { OrderRecord, OrderStatus } from '../types';
 export interface OrdersTableCardProps {
   orders: OrderRecord[];
   externalSearchQuery?: string;
+  compact?: boolean;
 }
 
 type StatusFilter = 'all' | OrderStatus;
@@ -54,7 +55,11 @@ function compareDates(a: string, b: string) {
   return a.localeCompare(b);
 }
 
-export function OrdersTableCard({ orders, externalSearchQuery }: OrdersTableCardProps) {
+export function OrdersTableCard({
+  orders,
+  externalSearchQuery,
+  compact = false,
+}: OrdersTableCardProps) {
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState<StatusFilter>('all');
   const [sortKey, setSortKey] = useState<SortKey>('date');
@@ -278,20 +283,20 @@ export function OrdersTableCard({ orders, externalSearchQuery }: OrdersTableCard
                     selectedId === o.id ? 'bg-blue-50/60' : ''
                   }`}
                 >
-                  <td className="whitespace-nowrap px-5 py-3.5 font-medium text-slate-900 tabular-nums">
+                  <td className={`whitespace-nowrap px-5 ${compact ? 'py-2' : 'py-3.5'} font-medium text-slate-900 tabular-nums`}>
                     {o.id}
                   </td>
-                  <td className="px-5 py-3.5">
+                  <td className={`px-5 ${compact ? 'py-2' : 'py-3.5'}`}>
                     <p className="max-w-48 truncate font-medium text-slate-900">{o.customer}</p>
                     <p className="max-w-48 truncate text-xs text-slate-500">{o.company}</p>
                   </td>
-                  <td className="whitespace-nowrap px-5 py-3.5 text-right font-semibold text-slate-900 tabular-nums">
+                  <td className={`whitespace-nowrap px-5 ${compact ? 'py-2' : 'py-3.5'} text-right font-semibold text-slate-900 tabular-nums`}>
                     {o.formattedAmount}
                   </td>
-                  <td className="whitespace-nowrap px-5 py-3.5 text-slate-500 tabular-nums">
+                  <td className={`whitespace-nowrap px-5 ${compact ? 'py-2' : 'py-3.5'} text-slate-500 tabular-nums`}>
                     {o.date}
                   </td>
-                  <td className="px-5 py-3.5">
+                  <td className={`px-5 ${compact ? 'py-2' : 'py-3.5'}`}>
                     <StatusBadge status={o.status} />
                   </td>
                 </tr>

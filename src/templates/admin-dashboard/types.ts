@@ -98,4 +98,9 @@ export interface AdminDashboardProps {
   orders: OrderRecord[];
   activities: ActivityItem[];
   notifications: NotificationItem[];
+  usage?: {
+    summary: string;
+    percent: number;
+  };
+  onUpgradePlan?: () => void;
 }

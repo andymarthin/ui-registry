@@ -34,6 +34,11 @@ export interface DashboardSidebarProps {
   onSelectSection: (id: NavSectionId) => void;
   onToggleCollapsed: () => void;
   onCloseMobile: () => void;
+  usage?: {
+    summary: string;
+    percent: number;
+  };
+  onUpgradePlan?: () => void;
 }
 
 interface NavListProps {
@@ -59,7 +64,7 @@ function NavList({
             {compact ? (
               <div className="mx-2 mb-2 h-px bg-slate-200" aria-hidden="true" />
             ) : (
-              <p className="mb-2 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              <p className="mb-2 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                 {group}
               </p>
             )}
@@ -119,20 +124,33 @@ function NavList({
   );
 }
 
-function UsageCard({ workspaceLabel }: { workspaceLabel: string }) {
+function UsageCard({
+  workspaceLabel,
+  usage,
+  onUpgradePlan,
+}: {
+  workspaceLabel: string;
+  usage?: { summary: string; percent: number };
+  onUpgradePlan?: () => void;
+}) {
+  const summary = usage?.summary ?? '7,420 of 10,000 seats & API calls used';
+  const percent = Math.max(0, Math.min(100, usage?.percent ?? 74));
+
   return (
     <div className="m-3 rounded-xl border border-blue-200 bg-blue-50 p-3">
       <p className="truncate text-xs font-semibold text-blue-900">
         {workspaceLabel}
       </p>
-      <p className="mt-0.5 text-[11px] text-blue-700">
-        7,420 of 10,000 seats &amp; API calls used
-      </p>
+      <p className="mt-0.5 text-[11px] text-blue-700">{summary}</p>
       <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-blue-100">
-        <div className="h-full w-[74%] rounded-full bg-blue-600" />
+        <div
+          className="h-full rounded-full bg-blue-600"
+          style={{ width: `${percent}%` }}
+        />
       </div>
       <button
         type="button"
+        onClick={onUpgradePlan}
         className="mt-3 w-full rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-blue-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
       >
         Upgrade plan
@@ -164,12 +182,14 @@ export function DashboardSidebar({
   onSelectSection,
   onToggleCollapsed,
   onCloseMobile,
+  usage,
+  onUpgradePlan,
 }: DashboardSidebarProps) {
   return (
     <div data-inspect-label="DashboardSidebar" className="contents">
       {/* Desktop rail */}
       <aside
-        className={`hidden shrink-0 flex-col border-r border-slate-200 bg-white transition-[width] duration-200 lg:flex ${
+        className={`hidden shrink-0 flex-col border-r border-slate-200 bg-white transition-[width] duration-200 motion-reduce:transition-none lg:flex ${
           collapsed ? 'w-[72px]' : 'w-64'
         }`}
       >
@@ -207,7 +227,13 @@ export function DashboardSidebar({
           compact={collapsed}
           onSelectSection={onSelectSection}
         />
-        {!collapsed && <UsageCard workspaceLabel={workspaceLabel} />}
+        {!collapsed && (
+          <UsageCard
+            workspaceLabel={workspaceLabel}
+            usage={usage}
+            onUpgradePlan={onUpgradePlan}
+          />
+        )}
       </aside>
 
       {/* Mobile slide-over drawer (absolute so inline previews stay contained) */}
@@ -242,7 +268,11 @@ export function DashboardSidebar({
               compact={false}
               onSelectSection={onSelectSection}
             />
-            <UsageCard workspaceLabel={workspaceLabel} />
+            <UsageCard
+              workspaceLabel={workspaceLabel}
+              usage={usage}
+              onUpgradePlan={onUpgradePlan}
+            />
           </aside>
         </div>
       )}
