@@ -84,6 +84,29 @@ export interface TimeframeDashboardData {
   channels: ChannelShare[];
 }
 
+export type AuthMode = 'sign-in' | 'sign-up' | 'reset';
+
+export interface AuthFormValues {
+  mode: AuthMode;
+  email: string;
+  password: string;
+  fullName?: string;
+  rememberMe?: boolean;
+}
+
+export interface AuthPanelProps {
+  brandName: string;
+  workspaceLabel: string;
+  initialMode?: AuthMode;
+  defaultEmail?: string;
+  loading?: boolean;
+  errorMessage?: string | null;
+  successMessage?: string | null;
+  onSubmit?: (values: AuthFormValues) => void | Promise<void>;
+  onModeChange?: (mode: AuthMode) => void;
+  onBackToDashboard?: () => void;
+}
+
 export interface AdminDashboardProps {
   brandName: string;
   workspaceLabel: string;
@@ -103,4 +126,8 @@ export interface AdminDashboardProps {
     percent: number;
   };
   onUpgradePlan?: () => void;
+  initialView?: 'dashboard' | 'auth';
+  initialAuthMode?: AuthMode;
+  onSignOut?: () => void;
+  onAuthSubmit?: (values: AuthFormValues) => void | Promise<void>;
 }
