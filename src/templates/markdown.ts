@@ -6,6 +6,7 @@ import {
   generateDesignGuideMarkdown,
   resolveDesignGuidePath,
 } from './design-guide';
+import { resolveActiveThemeScheme } from './design-schema';
 import type {
   DensityChoice,
   DesignGuideTarget,
@@ -82,6 +83,14 @@ export function generateTemplateMarkdown(
   if (isCustomized && customization) {
     const { tokens } = customization;
     const tokenBullets: string[] = [];
+    const activeScheme = resolveActiveThemeScheme(tokens);
+
+    if (activeScheme?.mode && activeScheme.palette) {
+      const { palette } = activeScheme;
+      tokenBullets.push(
+        `- **Theme Schema:** ${activeScheme.name} (\`${activeScheme.id}\`, ${activeScheme.mode} mode — canvas \`${palette.canvas}\`, surface \`${palette.surface}\`, text \`${palette.text}\`, border \`${palette.border}\`)`,
+      );
+    }
 
     if (
       tokens.accentColor !== 'default' &&

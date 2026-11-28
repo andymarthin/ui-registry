@@ -41,6 +41,17 @@ export const THEME_SCHEMES: readonly ThemeSchemePreset[] = [
     swatchBg: '#05060D',
     swatchAccent: '#38BDF8',
     swatchBorder: '#1E293B',
+    mode: 'dark',
+    palette: {
+      canvas: '#05060D',
+      surface: '#0B1020',
+      surfaceElevated: '#111830',
+      text: '#F1F5F9',
+      textMuted: '#94A3B8',
+      border: '#1E293B',
+      accent: '#38BDF8',
+      accentForeground: '#05060D',
+    },
     tokens: {
       accentColor: '#38BDF8',
       radiusScale: 'rounded',
@@ -55,6 +66,17 @@ export const THEME_SCHEMES: readonly ThemeSchemePreset[] = [
     swatchBg: '#FAFAFA',
     swatchAccent: '#FF4500',
     swatchBorder: '#0A0A0A',
+    mode: 'light',
+    palette: {
+      canvas: '#FAFAFA',
+      surface: '#FFFFFF',
+      surfaceElevated: '#F4F4F5',
+      text: '#0A0A0A',
+      textMuted: '#525252',
+      border: '#0A0A0A',
+      accent: '#FF4500',
+      accentForeground: '#FAFAFA',
+    },
     tokens: {
       accentColor: '#FF4500',
       radiusScale: 'sharp',
@@ -69,6 +91,17 @@ export const THEME_SCHEMES: readonly ThemeSchemePreset[] = [
     swatchBg: '#F5F2EB',
     swatchAccent: '#9A3412',
     swatchBorder: '#D6D0C4',
+    mode: 'light',
+    palette: {
+      canvas: '#F5F2EB',
+      surface: '#EFECE3',
+      surfaceElevated: '#E7E2D5',
+      text: '#1C1917',
+      textMuted: '#57534E',
+      border: '#D6D0C4',
+      accent: '#9A3412',
+      accentForeground: '#F5F2EB',
+    },
     tokens: {
       accentColor: '#9A3412',
       radiusScale: 'sharp',
@@ -83,6 +116,17 @@ export const THEME_SCHEMES: readonly ThemeSchemePreset[] = [
     swatchBg: '#050505',
     swatchAccent: '#22C55E',
     swatchBorder: '#1F2937',
+    mode: 'dark',
+    palette: {
+      canvas: '#050505',
+      surface: '#080A08',
+      surfaceElevated: '#0D110D',
+      text: '#F4F4F5',
+      textMuted: '#A1A1AA',
+      border: '#1F2937',
+      accent: '#22C55E',
+      accentForeground: '#050505',
+    },
     tokens: {
       accentColor: '#22C55E',
       radiusScale: 'sharp',
@@ -97,6 +141,17 @@ export const THEME_SCHEMES: readonly ThemeSchemePreset[] = [
     swatchBg: '#09090B',
     swatchAccent: '#8B5CF6',
     swatchBorder: '#27272A',
+    mode: 'dark',
+    palette: {
+      canvas: '#09090B',
+      surface: '#111114',
+      surfaceElevated: '#18181B',
+      text: '#FAFAFA',
+      textMuted: '#A1A1AA',
+      border: '#27272A',
+      accent: '#8B5CF6',
+      accentForeground: '#FAFAFA',
+    },
     tokens: {
       accentColor: '#8B5CF6',
       radiusScale: 'pill',
@@ -111,6 +166,17 @@ export const THEME_SCHEMES: readonly ThemeSchemePreset[] = [
     swatchBg: '#FFFFFF',
     swatchAccent: '#2563EB',
     swatchBorder: '#E2E8F0',
+    mode: 'light',
+    palette: {
+      canvas: '#FFFFFF',
+      surface: '#F8FAFC',
+      surfaceElevated: '#F1F5F9',
+      text: '#0F172A',
+      textMuted: '#64748B',
+      border: '#E2E8F0',
+      accent: '#2563EB',
+      accentForeground: '#FFFFFF',
+    },
     tokens: {
       accentColor: '#2563EB',
       radiusScale: 'balanced',
@@ -153,7 +219,7 @@ function inferSurfaceMode(hex: string): DesignSurfaceMode {
   return lum > 0.55 ? 'light' : 'dark';
 }
 
-function inferContrastForeground(hex: string): string {
+export function inferContrastForeground(hex: string): string {
   const lum = getHexLuminance(hex);
   if (lum === null) return '#FFFFFF';
   return lum > 0.55 ? '#09090B' : '#FFFFFF';
@@ -245,7 +311,10 @@ export function applyThemeScheme(
   schemeId: string,
 ): TemplateCustomization {
   const preset = getThemeSchemeById(schemeId);
-  const nextTokens = preset ? { ...preset.tokens } : { ...BASE_DEFAULT_TOKENS };
+  const nextTokens: TemplateThemeTokens =
+    preset && preset.id !== 'default'
+      ? { schemeId: preset.id, ...preset.tokens }
+      : { ...BASE_DEFAULT_TOKENS };
   return {
     tokens: nextTokens,
     copy: { ...customization.copy },
@@ -270,6 +339,25 @@ export function matchThemeScheme(
 }
 
 /**
+ * Resolves the active non-default theme scheme from explicit schemeId or token matching.
+ */
+export function resolveActiveThemeScheme(
+  tokens: TemplateThemeTokens,
+): ThemeSchemePreset | undefined {
+  const cleanSchemeId = tokens.schemeId?.trim().toLowerCase();
+  if (cleanSchemeId === 'default') {
+    return undefined;
+  }
+  if (cleanSchemeId) {
+    const preset = getThemeSchemeById(cleanSchemeId);
+    if (preset && preset.id !== 'default') {
+      return preset;
+    }
+  }
+  return matchThemeScheme(tokens);
+}
+
+/**
  * Resolves the effective design schema for a template, merging any active token overrides.
  */
 export function resolveEffectiveDesignSchema(
@@ -285,6 +373,19 @@ export function resolveEffectiveDesignSchema(
   }
 
   const { tokens } = customization;
+  const baseAccent = resolved.palette.accent;
+  const baseAccentForeground = resolved.palette.accentForeground;
+  const scheme = resolveActiveThemeScheme(tokens);
+
+  if (scheme?.mode && scheme.palette) {
+    resolved.mode = scheme.mode;
+    resolved.palette = {
+      ...resolved.palette,
+      ...scheme.palette,
+      semantic: resolved.palette.semantic,
+    };
+    resolved.geometry.borderStyle = `1px solid ${scheme.palette.border}`;
+  }
 
   if (
     typeof tokens.accentColor === 'string' &&
@@ -292,8 +393,13 @@ export function resolveEffectiveDesignSchema(
     HEX_COLOR_RE.test(tokens.accentColor)
   ) {
     const accentHex = tokens.accentColor.toUpperCase();
-    resolved.palette.accent = accentHex;
-    resolved.palette.accentForeground = inferContrastForeground(accentHex);
+    if (!scheme?.palette || accentHex !== scheme.palette.accent.toUpperCase()) {
+      resolved.palette.accent = accentHex;
+      resolved.palette.accentForeground = inferContrastForeground(accentHex);
+    }
+  } else if (tokens.accentColor === 'default' && scheme?.palette) {
+    resolved.palette.accent = baseAccent;
+    resolved.palette.accentForeground = baseAccentForeground;
   }
 
   if (tokens.radiusScale !== 'default' && tokens.radiusScale in RADIUS_DESCRIPTIONS) {

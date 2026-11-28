@@ -6,10 +6,12 @@ import {
   buildCustomizationPromptClause,
   buildStageStyleAndAttrs,
   countActiveCustomizations,
+  countTemplateLocalOverrides,
   createDefaultCustomization,
   getEffectiveCopyOverrides,
   hasActiveCustomization,
   parseCustomizationParams,
+  resolveTemplateCustomization,
   serializeCustomizationParams,
 } from '../src/templates/customize.ts';
 
@@ -167,7 +169,7 @@ describe('countActiveCustomizations & hasActiveCustomization', () => {
     assert.equal(hasActiveCustomization(defaults, meta), false);
   });
 
-  it('counts valid 6-digit hex, non-default radius/font/density, and active copy overrides', () => {
+  it('counts valid 6-digit hex, non-default radius/font/density, active copy overrides, and scheme-only state', () => {
     const meta = makeMeta();
     const custom = {
       tokens: {
@@ -185,6 +187,19 @@ describe('countActiveCustomizations & hasActiveCustomization', () => {
 
     assert.equal(countActiveCustomizations(custom, meta), 6);
     assert.equal(hasActiveCustomization(custom, meta), true);
+
+    const schemeWithDefaultTokens = {
+      tokens: {
+        schemeId: 'midnight-glass',
+        accentColor: 'default',
+        radiusScale: 'default',
+        fontFamily: 'default',
+        density: 'default',
+      },
+      copy: {},
+    };
+    assert.equal(countActiveCustomizations(schemeWithDefaultTokens, meta), 1);
+    assert.equal(hasActiveCustomization(schemeWithDefaultTokens, meta), true);
   });
 
   it('ignores invalid hex colors and invalid enum values', () => {
@@ -267,6 +282,24 @@ describe('buildCustomizationPromptClause', () => {
       meta,
     );
     assert.equal(propsOnly, 'props={ brandName: "Relay" }');
+
+    const withScheme = buildCustomizationPromptClause(
+      {
+        tokens: {
+          schemeId: 'midnight-glass',
+          accentColor: '#ff4500',
+          radiusScale: 'rounded',
+          fontFamily: 'sans',
+          density: 'comfortable',
+        },
+        copy: {},
+      },
+      meta,
+    );
+    assert.equal(
+      withScheme,
+      'scheme=midnight-glass, accent=#FF4500, radius=rounded, font=sans, density=comfortable',
+    );
   });
 });
 
@@ -373,14 +406,21 @@ describe('serializeCustomizationParams & parseCustomizationParams', () => {
 
     const fromScheme = parseCustomizationParams('?scheme=midnight-glass', meta);
     assert.deepEqual(fromScheme.tokens, {
+      schemeId: 'midnight-glass',
       accentColor: '#38BDF8',
       radiusScale: 'rounded',
       fontFamily: 'sans',
       density: 'comfortable',
     });
 
+    const roundTrippedParams = serializeCustomizationParams(fromScheme, meta);
+    assert.equal(Array.from(roundTrippedParams.keys())[0], 'scheme');
+    assert.equal(roundTrippedParams.get('scheme'), 'midnight-glass');
+    assert.deepEqual(parseCustomizationParams(roundTrippedParams.toString(), meta), fromScheme);
+
     const caseInsensitive = parseCustomizationParams('?scheme=PHOSPHOR-NOC', meta);
     assert.deepEqual(caseInsensitive.tokens, {
+      schemeId: 'phosphor-noc',
       accentColor: '#22C55E',
       radiusScale: 'sharp',
       fontFamily: 'mono',
@@ -393,6 +433,7 @@ describe('serializeCustomizationParams & parseCustomizationParams', () => {
     );
     assert.deepEqual(overridden, {
       tokens: {
+        schemeId: 'midnight-glass',
         accentColor: '#FF4500',
         radiusScale: 'rounded',
         fontFamily: 'sans',
@@ -405,11 +446,19 @@ describe('serializeCustomizationParams & parseCustomizationParams', () => {
       },
     });
 
+    const accentDefaultOverride = parseCustomizationParams(
+      '?scheme=midnight-glass&accent=default',
+      meta,
+    );
+    assert.equal(accentDefaultOverride.tokens.schemeId, 'midnight-glass');
+    assert.equal(accentDefaultOverride.tokens.accentColor, 'default');
+
     const invalidOverridesIgnored = parseCustomizationParams(
       '?scheme=phosphor-noc&accent=not-hex&radius=huge&font=comic&density=ultra',
       meta,
     );
     assert.deepEqual(invalidOverridesIgnored.tokens, {
+      schemeId: 'phosphor-noc',
       accentColor: '#22C55E',
       radiusScale: 'sharp',
       fontFamily: 'mono',
@@ -421,8 +470,80 @@ describe('serializeCustomizationParams & parseCustomizationParams', () => {
   });
 });
 
+describe('resolveTemplateCustomization & countTemplateLocalOverrides', () => {
+  it('resolves default and global schemes and counts local overrides accurately', () => {
+    const meta = makeMeta();
+
+    const defaultResolved = resolveTemplateCustomization('default', undefined, meta);
+    assert.deepEqual(defaultResolved, createDefaultCustomization(meta));
+    assert.equal('schemeId' in defaultResolved.tokens, false);
+    assert.equal(countTemplateLocalOverrides('default', undefined, meta), 0);
+
+    const schemeResolved = resolveTemplateCustomization('midnight-glass', undefined, meta);
+    assert.deepEqual(schemeResolved.tokens, {
+      schemeId: 'midnight-glass',
+      accentColor: '#38BDF8',
+      radiusScale: 'rounded',
+      fontFamily: 'sans',
+      density: 'comfortable',
+    });
+    assert.equal(countTemplateLocalOverrides('midnight-glass', undefined, meta), 0);
+
+    // Same-as-scheme override yields 0 local overrides
+    assert.equal(
+      countTemplateLocalOverrides(
+        'midnight-glass',
+        { tokens: { accentColor: '#38bdf8' } },
+        meta,
+      ),
+      0,
+    );
+
+    // Local token + copy overrides layer on top of global scheme without losing schemeId
+    const override = {
+      tokens: {
+        accentColor: '#ff4500',
+        density: 'compact',
+      },
+      copy: {
+        brandName: 'Custom Brand',
+        ignoredEmpty: '   ',
+      },
+    };
+    const layered = resolveTemplateCustomization('midnight-glass', override, meta);
+    assert.deepEqual(layered.tokens, {
+      schemeId: 'midnight-glass',
+      accentColor: '#FF4500',
+      radiusScale: 'rounded',
+      fontFamily: 'sans',
+      density: 'compact',
+    });
+    assert.equal(layered.copy.brandName, 'Custom Brand');
+    assert.equal(layered.copy.headline, 'Build faster');
+    assert.equal(countTemplateLocalOverrides('midnight-glass', override, meta), 3);
+
+    // Explicit local 'default' reverts that token while preserving schemeId & counts as 1 override
+    const localDefault = resolveTemplateCustomization(
+      'midnight-glass',
+      { tokens: { accentColor: 'default' } },
+      meta,
+    );
+    assert.deepEqual(localDefault.tokens, {
+      schemeId: 'midnight-glass',
+      accentColor: 'default',
+      radiusScale: 'rounded',
+      fontFamily: 'sans',
+      density: 'comfortable',
+    });
+    assert.equal(
+      countTemplateLocalOverrides('midnight-glass', { tokens: { accentColor: 'default' } }, meta),
+      1,
+    );
+  });
+});
+
 describe('buildStageStyleAndAttrs', () => {
-  it('returns default stage attrs without custom style or overrides when inactive/invalid', () => {
+  it('returns default stage attrs without custom style or theme keys when inactive/invalid', () => {
     const fromUndefined = buildStageStyleAndAttrs(undefined);
     assert.deepEqual(fromUndefined.style, {});
     assert.deepEqual(fromUndefined.dataAttrs, {
@@ -433,6 +554,9 @@ describe('buildStageStyleAndAttrs', () => {
       'data-custom-font': undefined,
       'data-custom-density': undefined,
     });
+    assert.equal('data-theme-scheme' in fromUndefined.dataAttrs, false);
+    assert.equal('data-theme-mode' in fromUndefined.dataAttrs, false);
+    assert.equal('data-base-mode' in fromUndefined.dataAttrs, false);
 
     const fromInvalid = buildStageStyleAndAttrs(
       {
@@ -455,9 +579,10 @@ describe('buildStageStyleAndAttrs', () => {
       'data-custom-font': undefined,
       'data-custom-density': undefined,
     });
+    assert.equal('data-theme-scheme' in fromInvalid.dataAttrs, false);
   });
 
-  it('sets --ui-custom-accent (uppercased) and active data-custom-* attributes', () => {
+  it('sets --ui-custom-accent (uppercased) and active data-custom-* attributes without theme keys when no scheme is active', () => {
     const result = buildStageStyleAndAttrs(
       {
         tokens: {
@@ -482,5 +607,75 @@ describe('buildStageStyleAndAttrs', () => {
       'data-custom-font': 'mono',
       'data-custom-density': 'spacious',
     });
+  });
+
+  it('emits surface CSS vars, data-theme-scheme/mode/base-mode, and contrast accent-fg for active theme schemes', () => {
+    const withPreset = buildStageStyleAndAttrs(
+      {
+        tokens: {
+          schemeId: 'midnight-glass',
+          accentColor: '#38BDF8',
+          radiusScale: 'rounded',
+          fontFamily: 'sans',
+          density: 'comfortable',
+        },
+        copy: {},
+      },
+      'sky',
+      'light',
+    );
+
+    assert.deepEqual(withPreset.style, {
+      '--ui-custom-accent': '#38BDF8',
+      '--ui-theme-canvas': '#05060D',
+      '--ui-theme-surface': '#0B1020',
+      '--ui-theme-surface-elevated': '#111830',
+      '--ui-theme-text': '#F1F5F9',
+      '--ui-theme-text-muted': '#94A3B8',
+      '--ui-theme-border': '#1E293B',
+      '--ui-theme-accent-fg': '#05060D',
+    });
+    assert.deepEqual(withPreset.dataAttrs, {
+      'data-template-stage': 'true',
+      'data-accent-family': 'sky',
+      'data-custom-accent': 'true',
+      'data-custom-radius': 'rounded',
+      'data-custom-font': 'sans',
+      'data-custom-density': 'comfortable',
+      'data-theme-scheme': 'midnight-glass',
+      'data-theme-mode': 'dark',
+      'data-base-mode': 'light',
+    });
+
+    // Recomputes --ui-theme-accent-fg when custom accent overrides scheme accent, and omits data-base-mode when omitted
+    const overriddenDarkAccent = buildStageStyleAndAttrs(
+      {
+        tokens: {
+          schemeId: 'swiss-brutalist',
+          accentColor: '#8B5CF6',
+          radiusScale: 'sharp',
+          fontFamily: 'mono',
+          density: 'compact',
+        },
+        copy: {},
+      },
+      'orange',
+    );
+    assert.equal(overriddenDarkAccent.style['--ui-theme-accent-fg'], '#FFFFFF');
+    assert.equal(overriddenDarkAccent.dataAttrs['data-theme-scheme'], 'swiss-brutalist');
+    assert.equal(overriddenDarkAccent.dataAttrs['data-theme-mode'], 'light');
+    assert.equal('data-base-mode' in overriddenDarkAccent.dataAttrs, false);
+
+    const overriddenLightAccent = buildStageStyleAndAttrs({
+      tokens: {
+        schemeId: 'swiss-brutalist',
+        accentColor: '#F59E0B',
+        radiusScale: 'sharp',
+        fontFamily: 'mono',
+        density: 'compact',
+      },
+      copy: {},
+    });
+    assert.equal(overriddenLightAccent.style['--ui-theme-accent-fg'], '#09090B');
   });
 });

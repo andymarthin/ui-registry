@@ -1,8 +1,15 @@
 import type { CSSProperties } from 'react';
-import { applyThemeScheme } from './design-schema';
+import {
+  applyThemeScheme,
+  getThemeSchemeById,
+  inferContrastForeground,
+  resolveActiveThemeScheme,
+} from './design-schema';
 import type {
   DensityChoice,
+  DesignSurfaceMode,
   FontFamilyChoice,
+  PerTemplateOverride,
   RadiusScale,
   TemplateAccentFamily,
   TemplateCustomization,
@@ -104,6 +111,98 @@ export function getEffectiveCopyOverrides(
   return overrides;
 }
 
+export function resolveTemplateCustomization(
+  globalSchemeId: string,
+  override?: PerTemplateOverride,
+  meta?: TemplateMeta,
+): TemplateCustomization {
+  let resolved = createDefaultCustomization(meta);
+  const scheme = getThemeSchemeById(globalSchemeId);
+  if (scheme && scheme.id !== 'default') {
+    resolved = applyThemeScheme(resolved, scheme.id);
+  }
+
+  const tokenOverrides = override?.tokens;
+  if (tokenOverrides) {
+    if (tokenOverrides.accentColor !== undefined) {
+      if (tokenOverrides.accentColor === 'default') {
+        resolved.tokens.accentColor = 'default';
+      } else if (HEX_COLOR_RE.test(tokenOverrides.accentColor)) {
+        resolved.tokens.accentColor = tokenOverrides.accentColor.toUpperCase();
+      }
+    }
+    if (
+      tokenOverrides.radiusScale !== undefined &&
+      VALID_RADIUS.has(tokenOverrides.radiusScale)
+    ) {
+      resolved.tokens.radiusScale = tokenOverrides.radiusScale;
+    }
+    if (
+      tokenOverrides.fontFamily !== undefined &&
+      VALID_FONT.has(tokenOverrides.fontFamily)
+    ) {
+      resolved.tokens.fontFamily = tokenOverrides.fontFamily;
+    }
+    if (
+      tokenOverrides.density !== undefined &&
+      VALID_DENSITY.has(tokenOverrides.density)
+    ) {
+      resolved.tokens.density = tokenOverrides.density;
+    }
+  }
+
+  if (override?.copy) {
+    const allowedKeys =
+      meta?.customFields && meta.customFields.length > 0
+        ? new Set(meta.customFields.map((field) => field.key))
+        : null;
+    for (const [key, value] of Object.entries(override.copy)) {
+      if (typeof value !== 'string' || value.trim().length === 0) continue;
+      if (allowedKeys && !allowedKeys.has(key)) continue;
+      resolved.copy[key] = value;
+    }
+  }
+
+  return resolved;
+}
+
+export function countTemplateLocalOverrides(
+  globalSchemeId: string,
+  override?: PerTemplateOverride,
+  meta?: TemplateMeta,
+): number {
+  if (!override) return 0;
+
+  const baseline = resolveTemplateCustomization(globalSchemeId, undefined, meta);
+  const resolved = resolveTemplateCustomization(globalSchemeId, override, meta);
+
+  let count = 0;
+  if (
+    resolved.tokens.accentColor.toUpperCase() !==
+    baseline.tokens.accentColor.toUpperCase()
+  ) {
+    count += 1;
+  }
+  if (resolved.tokens.radiusScale !== baseline.tokens.radiusScale) count += 1;
+  if (resolved.tokens.fontFamily !== baseline.tokens.fontFamily) count += 1;
+  if (resolved.tokens.density !== baseline.tokens.density) count += 1;
+
+  if (meta) {
+    count += getEffectiveCopyOverrides(resolved, meta).length;
+  } else {
+    for (const [key, value] of Object.entries(resolved.copy)) {
+      if (
+        value.trim().length > 0 &&
+        value.trim() !== (baseline.copy[key] ?? '').trim()
+      ) {
+        count += 1;
+      }
+    }
+  }
+
+  return count;
+}
+
 export function countActiveCustomizations(
   customization: TemplateCustomization | undefined,
   meta: TemplateMeta,
@@ -119,6 +218,11 @@ export function countActiveCustomizations(
   if (tokens.density !== 'default' && VALID_DENSITY.has(tokens.density)) count += 1;
 
   count += getEffectiveCopyOverrides(customization, meta).length;
+
+  if (count === 0 && resolveActiveThemeScheme(tokens)) {
+    return 1;
+  }
+
   return count;
 }
 
@@ -139,6 +243,11 @@ export function buildCustomizationPromptClause(
 
   const tokenParts: string[] = [];
   const { tokens } = customization;
+  const activeScheme = resolveActiveThemeScheme(tokens);
+
+  if (activeScheme) {
+    tokenParts.push(`scheme=${activeScheme.id}`);
+  }
 
   if (isCustomAccentActive(tokens.accentColor)) {
     tokenParts.push(`accent=${tokens.accentColor.toUpperCase()}`);
@@ -178,6 +287,14 @@ export function serializeCustomizationParams(
   if (!customization) return params;
 
   const { tokens } = customization;
+  const cleanSchemeId = tokens.schemeId?.trim().toLowerCase();
+  const explicitScheme =
+    cleanSchemeId && cleanSchemeId !== 'default'
+      ? getThemeSchemeById(cleanSchemeId)
+      : undefined;
+  if (explicitScheme && explicitScheme.id !== 'default') {
+    params.set('scheme', explicitScheme.id);
+  }
 
   if (isCustomAccentActive(tokens.accentColor)) {
     params.set('accent', tokens.accentColor.toUpperCase());
@@ -212,7 +329,9 @@ export function parseCustomizationParams(
   }
 
   const accent = params.get('accent');
-  if (accent && HEX_COLOR_RE.test(accent)) {
+  if (accent === 'default') {
+    result.tokens.accentColor = 'default';
+  } else if (accent && HEX_COLOR_RE.test(accent)) {
     result.tokens.accentColor = accent.toUpperCase();
   }
 
@@ -252,9 +371,11 @@ export function parseCustomizationParams(
 export function buildStageStyleAndAttrs(
   customization: TemplateCustomization | undefined,
   accentFamily?: TemplateAccentFamily,
+  baseSurfaceMode?: DesignSurfaceMode,
 ): { style: CSSProperties; dataAttrs: Record<string, string | undefined> } {
   const tokens = customization?.tokens ?? DEFAULT_THEME_TOKENS;
   const hasAccent = isCustomAccentActive(tokens.accentColor);
+  const scheme = resolveActiveThemeScheme(tokens);
 
   const style: CSSProperties & Record<string, string | undefined> = {};
   if (hasAccent) {
@@ -278,6 +399,29 @@ export function buildStageStyleAndAttrs(
         ? tokens.density
         : undefined,
   };
+
+  if (scheme?.palette && scheme.mode) {
+    const accentOverridesScheme =
+      hasAccent &&
+      tokens.accentColor.toUpperCase() !== scheme.palette.accent.toUpperCase();
+    const effectiveAccentFg = accentOverridesScheme
+      ? inferContrastForeground(tokens.accentColor)
+      : scheme.palette.accentForeground;
+
+    style['--ui-theme-canvas'] = scheme.palette.canvas;
+    style['--ui-theme-surface'] = scheme.palette.surface;
+    style['--ui-theme-surface-elevated'] = scheme.palette.surfaceElevated;
+    style['--ui-theme-text'] = scheme.palette.text;
+    style['--ui-theme-text-muted'] = scheme.palette.textMuted;
+    style['--ui-theme-border'] = scheme.palette.border;
+    style['--ui-theme-accent-fg'] = effectiveAccentFg;
+
+    dataAttrs['data-theme-scheme'] = scheme.id;
+    dataAttrs['data-theme-mode'] = scheme.mode;
+    if (baseSurfaceMode !== undefined) {
+      dataAttrs['data-base-mode'] = baseSurfaceMode;
+    }
+  }
 
   return { style, dataAttrs };
 }

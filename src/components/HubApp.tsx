@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   Check,
+  ChevronDown,
   Code2,
   Copy,
   Download,
@@ -13,6 +14,7 @@ import {
   Lock,
   Menu,
   Monitor,
+  Palette,
   RotateCcw,
   Scan,
   SlidersHorizontal,
@@ -25,11 +27,14 @@ import {
 import {
   buildCustomizationPromptClause,
   countActiveCustomizations,
+  countTemplateLocalOverrides,
   createDefaultCustomization,
+  resolveTemplateCustomization,
 } from '../templates/customize';
 import { generateDesignGuideMarkdown } from '../templates/design-guide';
 import {
-  matchThemeScheme,
+  THEME_SCHEMES,
+  getThemeSchemeById,
   resolveEffectiveDesignSchema,
 } from '../templates/design-schema';
 import { generateTemplateMarkdown } from '../templates/markdown';
@@ -46,7 +51,11 @@ import {
   type TemplateCustomization,
   type TemplateEntry,
 } from '../templates/registry';
-import type { DesignGuideTarget } from '../templates/types';
+import type {
+  DesignGuideTarget,
+  PerTemplateOverride,
+  TemplateTokenOverrides,
+} from '../templates/types';
 import CustomizeMenu from './CustomizeMenu';
 import MarkdownViewer, { type MarkdownViewMode } from './MarkdownViewer';
 
@@ -122,9 +131,12 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
   const [rawViewMode, setRawViewMode] = useState<MarkdownViewMode>('preview');
   const [viewport, setViewport] = useState<ViewportSize>('desktop');
   const [inspect, setInspect] = useState<boolean>(false);
-  const [customizationsBySlug, setCustomizationsBySlug] = useState<
-    Record<string, TemplateCustomization>
+  const [globalSchemeId, setGlobalSchemeId] = useState<string>('default');
+  const [overridesBySlug, setOverridesBySlug] = useState<
+    Record<string, PerTemplateOverride>
   >({});
+  const [themeDropdownOpen, setThemeDropdownOpen] = useState<boolean>(false);
+  const themeDropdownRef = useRef<HTMLDivElement | null>(null);
   const [customizeOpen, setCustomizeOpen] = useState<boolean>(false);
   const previewIframeRef = useRef<HTMLIFrameElement | null>(null);
 
@@ -184,35 +196,157 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
     setInstruction(activeTemplate.meta.defaultInstruction);
   }, [activeTemplate?.meta.slug]);
 
+  const activeSchemePreset = useMemo(
+    () => getThemeSchemeById(globalSchemeId) ?? THEME_SCHEMES[0],
+    [globalSchemeId],
+  );
+
+  const activeOverride = activeTemplate
+    ? overridesBySlug[activeTemplate.meta.slug]
+    : undefined;
+
   const activeCustomization: TemplateCustomization = useMemo(() => {
     if (!activeTemplate) return createDefaultCustomization();
-    return (
-      customizationsBySlug[activeTemplate.meta.slug] ??
-      createDefaultCustomization(activeTemplate.meta)
+    return resolveTemplateCustomization(
+      globalSchemeId,
+      activeOverride,
+      activeTemplate.meta,
     );
-  }, [activeTemplate, customizationsBySlug]);
+  }, [activeTemplate, globalSchemeId, activeOverride]);
+
+  const localOverrideCount = useMemo(() => {
+    if (!activeTemplate) return 0;
+    return countTemplateLocalOverrides(
+      globalSchemeId,
+      activeOverride,
+      activeTemplate.meta,
+    );
+  }, [activeTemplate, globalSchemeId, activeOverride]);
 
   const activeCustomizationCount = useMemo(() => {
     if (!activeTemplate) return 0;
     return countActiveCustomizations(activeCustomization, activeTemplate.meta);
   }, [activeCustomization, activeTemplate]);
 
-  const isCustomized = activeCustomizationCount > 0;
+  const isCustomized =
+    globalSchemeId !== 'default' ||
+    localOverrideCount > 0 ||
+    activeCustomizationCount > 0;
 
-  const handleUpdateCustomization = (next: TemplateCustomization) => {
-    if (!activeTemplate) return;
-    setCustomizationsBySlug((prev) => ({
-      ...prev,
-      [activeTemplate.meta.slug]: next,
-    }));
+  const handleSelectGlobalScheme = (schemeId: string) => {
+    const preset = getThemeSchemeById(schemeId) ?? THEME_SCHEMES[0];
+    setGlobalSchemeId(preset.id);
+    setOverridesBySlug((prev) => {
+      let changed = false;
+      const next: Record<string, PerTemplateOverride> = {};
+      for (const [slug, entry] of Object.entries(prev)) {
+        if (entry.tokens) {
+          changed = true;
+        }
+        if (entry.copy && Object.keys(entry.copy).length > 0) {
+          next[slug] = { copy: entry.copy };
+        }
+      }
+      return changed ? next : prev;
+    });
   };
 
-  const handleResetCustomization = () => {
+  const handleUpdateLocalToken = <K extends keyof TemplateTokenOverrides>(
+    key: K,
+    value: TemplateTokenOverrides[K],
+  ) => {
     if (!activeTemplate) return;
-    setCustomizationsBySlug((prev) => {
-      if (!(activeTemplate.meta.slug in prev)) return prev;
+    const slug = activeTemplate.meta.slug;
+    const baseToken = activeSchemePreset.tokens[key];
+    const matchesBase =
+      typeof value === 'string' && typeof baseToken === 'string'
+        ? value.toUpperCase() === baseToken.toUpperCase()
+        : value === baseToken;
+
+    setOverridesBySlug((prev) => {
+      const current = prev[slug];
+      const nextTokens: TemplateTokenOverrides = { ...(current?.tokens ?? {}) };
+      if (value === undefined || matchesBase) {
+        delete nextTokens[key];
+      } else {
+        nextTokens[key] = value;
+      }
+
+      const hasTokens = Object.keys(nextTokens).length > 0;
+      const hasCopy = Boolean(current?.copy && Object.keys(current.copy).length > 0);
+      if (!hasTokens && !hasCopy) {
+        if (!(slug in prev)) return prev;
+        const next = { ...prev };
+        delete next[slug];
+        return next;
+      }
+
+      return {
+        ...prev,
+        [slug]: {
+          ...(hasTokens ? { tokens: nextTokens } : {}),
+          ...(hasCopy ? { copy: current?.copy } : {}),
+        },
+      };
+    });
+  };
+
+  const handleUpdateCopyField = (key: string, value: string) => {
+    if (!activeTemplate) return;
+    const slug = activeTemplate.meta.slug;
+    const defaultValue =
+      activeTemplate.meta.customFields?.find((f) => f.key === key)
+        ?.defaultValue ?? '';
+
+    setOverridesBySlug((prev) => {
+      const current = prev[slug];
+      const nextCopy: Record<string, string> = { ...(current?.copy ?? {}) };
+      if (value === defaultValue) {
+        delete nextCopy[key];
+      } else {
+        nextCopy[key] = value;
+      }
+
+      const hasTokens = Boolean(
+        current?.tokens && Object.keys(current.tokens).length > 0,
+      );
+      const hasCopy = Object.keys(nextCopy).length > 0;
+      if (!hasTokens && !hasCopy) {
+        if (!(slug in prev)) return prev;
+        const next = { ...prev };
+        delete next[slug];
+        return next;
+      }
+
+      return {
+        ...prev,
+        [slug]: {
+          ...(hasTokens ? { tokens: current?.tokens } : {}),
+          ...(hasCopy ? { copy: nextCopy } : {}),
+        },
+      };
+    });
+  };
+
+  const handleResetLocalOverrides = () => {
+    if (!activeTemplate) return;
+    const slug = activeTemplate.meta.slug;
+    setOverridesBySlug((prev) => {
+      if (!(slug in prev)) return prev;
       const next = { ...prev };
-      delete next[activeTemplate.meta.slug];
+      delete next[slug];
+      return next;
+    });
+  };
+
+  const handleResetAll = () => {
+    setGlobalSchemeId('default');
+    if (!activeTemplate) return;
+    const slug = activeTemplate.meta.slug;
+    setOverridesBySlug((prev) => {
+      if (!(slug in prev)) return prev;
+      const next = { ...prev };
+      delete next[slug];
       return next;
     });
   };
@@ -234,6 +368,27 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [customizeOpen]);
+
+  useEffect(() => {
+    if (!themeDropdownOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setThemeDropdownOpen(false);
+    };
+    const onPointerDown = (event: MouseEvent) => {
+      if (
+        themeDropdownRef.current &&
+        !themeDropdownRef.current.contains(event.target as Node)
+      ) {
+        setThemeDropdownOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('mousedown', onPointerDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('mousedown', onPointerDown);
+    };
+  }, [themeDropdownOpen]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -339,11 +494,6 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
       activeCustomization,
     );
   }, [activeTemplate, activeCustomization]);
-
-  const activeScheme = useMemo(
-    () => matchThemeScheme(activeCustomization.tokens),
-    [activeCustomization.tokens],
-  );
 
   const displayMarkdown = useMemo(() => {
     if (!activeTemplate) return '';
@@ -701,68 +851,241 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
                     </div>
                   </div>
 
-                  {/* 4 Workspace Tabs */}
-                  <div
-                    role="tablist"
-                    aria-label="Workspace views"
-                    className="inline-flex w-full shrink-0 flex-wrap rounded-xl border border-zinc-800 bg-zinc-950 p-1 sm:w-auto sm:flex-nowrap"
-                  >
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={activeTab === 'preview'}
-                      onClick={() => setActiveTab('preview')}
-                      className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap transition sm:flex-initial ${
-                        activeTab === 'preview'
-                          ? 'bg-zinc-800 text-zinc-100 shadow-xs'
-                          : 'text-zinc-400 hover:text-zinc-200'
-                      }`}
+                  {/* Universal Theme Schema Switcher + 4 Workspace Tabs */}
+                  <div className="flex flex-col items-stretch gap-2.5 xl:items-end">
+                    <div
+                      ref={themeDropdownRef}
+                      className="relative flex flex-wrap items-center justify-between gap-2 xl:justify-end"
                     >
-                      <Eye className="h-3.5 w-3.5" />
-                      Live Preview
-                    </button>
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={activeTab === 'design'}
-                      onClick={() => setActiveTab('design')}
-                      className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap transition sm:flex-initial ${
-                        activeTab === 'design'
-                          ? 'bg-zinc-800 text-zinc-100 shadow-xs'
-                          : 'text-zinc-400 hover:text-zinc-200'
-                      }`}
+                      <button
+                        type="button"
+                        aria-haspopup="listbox"
+                        aria-expanded={themeDropdownOpen}
+                        onClick={() => setThemeDropdownOpen((prev) => !prev)}
+                        className={`inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-medium transition ${
+                          globalSchemeId !== 'default'
+                            ? 'border-sky-500/45 bg-sky-950/35 text-sky-100 hover:border-sky-400/60 hover:bg-sky-950/50'
+                            : 'border-zinc-800 bg-zinc-950 text-zinc-200 hover:border-zinc-700 hover:bg-zinc-900'
+                        }`}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border"
+                          style={{
+                            backgroundColor:
+                              globalSchemeId === 'default'
+                                ? activeTemplate.meta.swatchBg ||
+                                  activeSchemePreset.swatchBg
+                                : (activeSchemePreset.palette?.canvas ??
+                                  activeSchemePreset.swatchBg),
+                            borderColor:
+                              globalSchemeId === 'default'
+                                ? activeTemplate.meta.swatchBorder ||
+                                  activeSchemePreset.swatchBorder
+                                : (activeSchemePreset.palette?.border ??
+                                  activeSchemePreset.swatchBorder),
+                          }}
+                        >
+                          <span
+                            className="h-1.5 w-1.5 rounded-full"
+                            style={{
+                              backgroundColor:
+                                globalSchemeId === 'default'
+                                  ? activeTemplate.meta.swatchAccent ||
+                                    activeSchemePreset.swatchAccent
+                                  : (activeSchemePreset.palette?.accent ??
+                                    activeSchemePreset.swatchAccent),
+                            }}
+                          />
+                        </span>
+                        <span className="truncate">
+                          Theme: {activeSchemePreset.name}
+                        </span>
+                        {localOverrideCount > 0 && (
+                          <span className="rounded-full border border-amber-500/35 bg-amber-500/15 px-1.5 py-0.2 font-mono text-[10px] text-amber-200">
+                            +{localOverrideCount} local
+                          </span>
+                        )}
+                        <ChevronDown
+                          className={`h-3.5 w-3.5 shrink-0 text-zinc-400 transition-transform ${
+                            themeDropdownOpen ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </button>
+
+                      {themeDropdownOpen && (
+                        <div
+                          role="listbox"
+                          aria-label="Universal Theme Schema"
+                          className="absolute top-full left-0 z-40 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-zinc-800 bg-[#0A0A0B] p-2 shadow-2xl ring-1 ring-white/5 sm:right-0 sm:left-auto"
+                        >
+                          <div className="mb-1.5 flex items-center justify-between gap-2 px-2 py-1">
+                            <div className="flex items-center gap-1.5">
+                              <Palette className="h-3.5 w-3.5 text-sky-400" />
+                              <span className="text-[11px] font-semibold tracking-wider text-zinc-300 uppercase">
+                                Universal Theme Schema
+                              </span>
+                            </div>
+                            <span className="rounded-full border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[10px] font-medium text-sky-300">
+                              All templates
+                            </span>
+                          </div>
+
+                          <div className="space-y-1">
+                            {THEME_SCHEMES.map((preset) => {
+                              const selected =
+                                activeSchemePreset.id === preset.id;
+                              const swatchBg =
+                                preset.id === 'default'
+                                  ? activeTemplate.meta.swatchBg ||
+                                    preset.swatchBg
+                                  : (preset.palette?.canvas ?? preset.swatchBg);
+                              const swatchBorder =
+                                preset.id === 'default'
+                                  ? activeTemplate.meta.swatchBorder ||
+                                    preset.swatchBorder
+                                  : (preset.palette?.border ??
+                                    preset.swatchBorder);
+                              const swatchAccent =
+                                preset.id === 'default'
+                                  ? activeTemplate.meta.swatchAccent ||
+                                    preset.swatchAccent
+                                  : (preset.palette?.accent ??
+                                    preset.swatchAccent);
+                              const modeLabel =
+                                preset.mode === 'light'
+                                  ? 'Light'
+                                  : preset.mode === 'dark'
+                                    ? 'Dark'
+                                    : activeTemplate.meta.design?.mode ===
+                                        'light'
+                                      ? 'Light'
+                                      : 'Dark';
+
+                              return (
+                                <button
+                                  key={preset.id}
+                                  type="button"
+                                  role="option"
+                                  aria-selected={selected}
+                                  onClick={() => {
+                                    handleSelectGlobalScheme(preset.id);
+                                    setThemeDropdownOpen(false);
+                                  }}
+                                  className={`flex w-full items-start gap-2.5 rounded-lg border px-2.5 py-2 text-left transition ${
+                                    selected
+                                      ? 'border-sky-500/60 bg-sky-950/35 text-zinc-100'
+                                      : 'border-transparent bg-zinc-950/60 text-zinc-300 hover:border-zinc-800 hover:bg-zinc-900 hover:text-zinc-100'
+                                  }`}
+                                >
+                                  <span
+                                    aria-hidden="true"
+                                    className="mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border"
+                                    style={{
+                                      backgroundColor: swatchBg,
+                                      borderColor: swatchBorder,
+                                    }}
+                                  >
+                                    <span
+                                      className="h-1.5 w-1.5 rounded-full"
+                                      style={{ backgroundColor: swatchAccent }}
+                                    />
+                                  </span>
+
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex items-center gap-1.5">
+                                      <span className="truncate text-xs font-medium">
+                                        {preset.name}
+                                      </span>
+                                      <span
+                                        className={`shrink-0 rounded px-1 py-0.2 font-mono text-[9px] uppercase ${
+                                          modeLabel === 'Light'
+                                            ? 'bg-zinc-200/15 text-amber-200'
+                                            : 'bg-zinc-800 text-zinc-400'
+                                        }`}
+                                      >
+                                        {modeLabel}
+                                      </span>
+                                    </div>
+                                    <div className="mt-0.5 line-clamp-1 text-[11px] text-zinc-500">
+                                      {preset.description}
+                                    </div>
+                                  </div>
+
+                                  {selected && (
+                                    <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-sky-400" />
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* 4 Workspace Tabs */}
+                    <div
+                      role="tablist"
+                      aria-label="Workspace views"
+                      className="inline-flex w-full shrink-0 flex-wrap rounded-xl border border-zinc-800 bg-zinc-950 p-1 sm:w-auto sm:flex-nowrap"
                     >
-                      <BookOpen className="h-3.5 w-3.5" />
-                      Design Guide
-                    </button>
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={activeTab === 'raw'}
-                      onClick={() => setActiveTab('raw')}
-                      className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap transition sm:flex-initial ${
-                        activeTab === 'raw'
-                          ? 'bg-zinc-800 text-zinc-100 shadow-xs'
-                          : 'text-zinc-400 hover:text-zinc-200'
-                      }`}
-                    >
-                      <Code2 className="h-3.5 w-3.5" />
-                      Agent Raw
-                    </button>
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={activeTab === 'prompt'}
-                      onClick={() => setActiveTab('prompt')}
-                      className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap transition sm:flex-initial ${
-                        activeTab === 'prompt'
-                          ? 'bg-zinc-800 text-zinc-100 shadow-xs'
-                          : 'text-zinc-400 hover:text-zinc-200'
-                      }`}
-                    >
-                      <Terminal className="h-3.5 w-3.5" />
-                      1-Line Prompt
-                    </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={activeTab === 'preview'}
+                        onClick={() => setActiveTab('preview')}
+                        className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap transition sm:flex-initial ${
+                          activeTab === 'preview'
+                            ? 'bg-zinc-800 text-zinc-100 shadow-xs'
+                            : 'text-zinc-400 hover:text-zinc-200'
+                        }`}
+                      >
+                        <Eye className="h-3.5 w-3.5" />
+                        Live Preview
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={activeTab === 'design'}
+                        onClick={() => setActiveTab('design')}
+                        className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap transition sm:flex-initial ${
+                          activeTab === 'design'
+                            ? 'bg-zinc-800 text-zinc-100 shadow-xs'
+                            : 'text-zinc-400 hover:text-zinc-200'
+                        }`}
+                      >
+                        <BookOpen className="h-3.5 w-3.5" />
+                        Design Guide
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={activeTab === 'raw'}
+                        onClick={() => setActiveTab('raw')}
+                        className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap transition sm:flex-initial ${
+                          activeTab === 'raw'
+                            ? 'bg-zinc-800 text-zinc-100 shadow-xs'
+                            : 'text-zinc-400 hover:text-zinc-200'
+                        }`}
+                      >
+                        <Code2 className="h-3.5 w-3.5" />
+                        Agent Raw
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={activeTab === 'prompt'}
+                        onClick={() => setActiveTab('prompt')}
+                        className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap transition sm:flex-initial ${
+                          activeTab === 'prompt'
+                            ? 'bg-zinc-800 text-zinc-100 shadow-xs'
+                            : 'text-zinc-400 hover:text-zinc-200'
+                        }`}
+                      >
+                        <Terminal className="h-3.5 w-3.5" />
+                        1-Line Prompt
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -915,9 +1238,14 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
                         <CustomizeMenu
                           template={activeTemplate}
                           customization={activeCustomization}
+                          globalSchemeId={globalSchemeId}
                           activeCount={activeCustomizationCount}
-                          onChange={handleUpdateCustomization}
-                          onReset={handleResetCustomization}
+                          localOverrideCount={localOverrideCount}
+                          onSelectGlobalScheme={handleSelectGlobalScheme}
+                          onUpdateToken={handleUpdateLocalToken}
+                          onUpdateCopy={handleUpdateCopyField}
+                          onResetLocal={handleResetLocalOverrides}
+                          onResetAll={handleResetAll}
                           onClose={() => setCustomizeOpen(false)}
                           onJumpToTab={(tab) => setActiveTab(tab)}
                         />
@@ -936,9 +1264,14 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
                           <CustomizeMenu
                             template={activeTemplate}
                             customization={activeCustomization}
+                            globalSchemeId={globalSchemeId}
                             activeCount={activeCustomizationCount}
-                            onChange={handleUpdateCustomization}
-                            onReset={handleResetCustomization}
+                            localOverrideCount={localOverrideCount}
+                            onSelectGlobalScheme={handleSelectGlobalScheme}
+                            onUpdateToken={handleUpdateLocalToken}
+                            onUpdateCopy={handleUpdateCopyField}
+                            onResetLocal={handleResetLocalOverrides}
+                            onResetAll={handleResetAll}
                             onClose={() => setCustomizeOpen(false)}
                             onJumpToTab={(tab) => {
                               setCustomizeOpen(false);
@@ -962,21 +1295,19 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
                           <SlidersHorizontal className="h-3 w-3" />
                           <span>Customized ({activeCustomizationCount})</span>
                         </span>
-                        {activeScheme && (
-                          <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-700 bg-zinc-900 px-2.5 py-0.5 font-mono text-[11px] text-zinc-200">
-                            Scheme: {activeScheme.name}
-                          </span>
-                        )}
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-700 bg-zinc-900 px-2.5 py-0.5 font-mono text-[11px] text-zinc-200">
+                          Universal Theme: {activeSchemePreset.name}
+                        </span>
                         <span className="text-zinc-300">
-                          Reflecting {activeCustomizationCount}{' '}
-                          {activeCustomizationCount === 1
-                            ? 'override'
-                            : 'overrides'}{' '}
-                          in DESIGN.md
+                          {localOverrideCount}{' '}
+                          {localOverrideCount === 1
+                            ? 'local override'
+                            : 'local overrides'}{' '}
+                          &middot; reflected in DESIGN.md
                         </span>
                       </div>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
                           onClick={() => {
@@ -988,9 +1319,19 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
                           <SlidersHorizontal className="h-3 w-3" />
                           <span>Customize</span>
                         </button>
+                        {localOverrideCount > 0 && globalSchemeId !== 'default' && (
+                          <button
+                            type="button"
+                            onClick={handleResetLocalOverrides}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-xs font-medium text-zinc-300 transition hover:border-zinc-700 hover:bg-zinc-900 hover:text-zinc-100"
+                          >
+                            <RotateCcw className="h-3 w-3" />
+                            <span>Reset local</span>
+                          </button>
+                        )}
                         <button
                           type="button"
-                          onClick={handleResetCustomization}
+                          onClick={handleResetAll}
                           className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-xs font-medium text-zinc-300 transition hover:border-zinc-700 hover:bg-zinc-900 hover:text-zinc-100"
                         >
                           <RotateCcw className="h-3 w-3" />
@@ -1234,16 +1575,19 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
                           <SlidersHorizontal className="h-3 w-3" />
                           <span>Customized ({activeCustomizationCount})</span>
                         </span>
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-700 bg-zinc-900 px-2.5 py-0.5 font-mono text-[11px] text-zinc-200">
+                          Universal Theme: {activeSchemePreset.name}
+                        </span>
                         <span className="text-zinc-300">
                           Showing customized manifest &middot;{' '}
-                          {activeCustomizationCount}{' '}
-                          {activeCustomizationCount === 1
-                            ? 'override'
-                            : 'overrides'}
+                          {localOverrideCount}{' '}
+                          {localOverrideCount === 1
+                            ? 'local override'
+                            : 'local overrides'}
                         </span>
                       </div>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
                           onClick={() => {
@@ -1255,9 +1599,19 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
                           <SlidersHorizontal className="h-3 w-3" />
                           <span>Customize</span>
                         </button>
+                        {localOverrideCount > 0 && globalSchemeId !== 'default' && (
+                          <button
+                            type="button"
+                            onClick={handleResetLocalOverrides}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-xs font-medium text-zinc-300 transition hover:border-zinc-700 hover:bg-zinc-900 hover:text-zinc-100"
+                          >
+                            <RotateCcw className="h-3 w-3" />
+                            <span>Reset local</span>
+                          </button>
+                        )}
                         <button
                           type="button"
-                          onClick={handleResetCustomization}
+                          onClick={handleResetAll}
                           className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-xs font-medium text-zinc-300 transition hover:border-zinc-700 hover:bg-zinc-900 hover:text-zinc-100"
                         >
                           <RotateCcw className="h-3 w-3" />
@@ -1365,6 +1719,11 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
                               </span>
                             </span>
                           )}
+                          {globalSchemeId !== 'default' && (
+                            <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-700 bg-zinc-900 px-2.5 py-0.5 font-mono text-[11px] text-zinc-200">
+                              Universal Theme: {activeSchemePreset.name}
+                            </span>
+                          )}
                           <button
                             type="button"
                             onClick={() => {
@@ -1379,7 +1738,7 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
                           {isCustomized && (
                             <button
                               type="button"
-                              onClick={handleResetCustomization}
+                              onClick={handleResetAll}
                               className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-[#0A0A0B] px-2.5 py-1 text-xs font-medium text-zinc-300 transition hover:border-zinc-700 hover:bg-zinc-900 hover:text-zinc-100"
                             >
                               <RotateCcw className="h-3 w-3" />
