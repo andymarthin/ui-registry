@@ -164,6 +164,7 @@ export default function TemplateFullscreenPreview({
   const { style, dataAttrs } = buildStageStyleAndAttrs(
     customization,
     template.meta.accentFamily,
+    template.meta.design.mode,
   );
   const isCustomized = hasActiveCustomization(customization, template.meta);
 
