@@ -356,6 +356,11 @@ describe('generateTemplateMarkdown (DESIGN.md placement & propagation)', () => {
     assert.ok(idx !== -1, 'Expected embedded DESIGN.md section');
     const embeddedGuide = md.slice(idx + marker.length);
 
+    assert.ok(
+      md.includes(
+        '- **Theme Schema:** Midnight Glass (`midnight-glass`, dark mode — canvas `#05060D`, surface `#0B1020`, text `#F1F5F9`, border `#1E293B`)',
+      ),
+    );
     assert.ok(embeddedGuide.includes('- **Applied Theme Scheme:** Midnight Glass (`midnight-glass`)'));
     assert.ok(
       embeddedGuide.includes(
@@ -365,5 +370,45 @@ describe('generateTemplateMarkdown (DESIGN.md placement & propagation)', () => {
     assert.ok(embeddedGuide.includes('| `accent` | `#38BDF8` |'));
     assert.ok(embeddedGuide.includes('generous rounded radii'));
     assert.ok(embeddedGuide.includes('Modern geometric sans-serif (font-sans)'));
+  });
+
+  it('emits Theme Schema bullet before individual token bullets and supports schemeId with default tokens', () => {
+    const meta = makeMeta();
+    const swissMd = generateTemplateMarkdown(meta, SAMPLE_FILES, {
+      tokens: {
+        schemeId: 'swiss-brutalist',
+        accentColor: '#FF4500',
+        radiusScale: 'sharp',
+        fontFamily: 'mono',
+        density: 'compact',
+      },
+      copy: {},
+    });
+
+    const schemaBullet =
+      '- **Theme Schema:** Swiss Brutalist (`swiss-brutalist`, light mode — canvas `#FAFAFA`, surface `#FFFFFF`, text `#0A0A0A`, border `#0A0A0A`)';
+    const accentBullet = '- **Accent Color:** `#FF4500`';
+    assert.ok(swissMd.includes(schemaBullet));
+    assert.ok(swissMd.indexOf(schemaBullet) < swissMd.indexOf(accentBullet));
+    assert.ok(swissMd.includes('- **Surface Mode:** light'));
+
+    const schemeWithDefaultTokensMd = generateTemplateMarkdown(meta, SAMPLE_FILES, {
+      tokens: {
+        schemeId: 'editorial-paper',
+        accentColor: 'default',
+        radiusScale: 'default',
+        fontFamily: 'default',
+        density: 'default',
+      },
+      copy: {},
+    });
+
+    assert.ok(
+      schemeWithDefaultTokensMd.includes(
+        '- **Theme Schema:** Editorial Paper (`editorial-paper`, light mode — canvas `#F5F2EB`, surface `#EFECE3`, text `#1C1917`, border `#D6D0C4`)',
+      ),
+    );
+    assert.equal(schemeWithDefaultTokensMd.includes('- **Accent Color:**'), false);
+    assert.ok(schemeWithDefaultTokensMd.includes('- **Surface Mode:** light'));
   });
 });

@@ -11,6 +11,7 @@ import {
   applyThemeScheme,
   getThemeSchemeById,
   matchThemeScheme,
+  resolveActiveThemeScheme,
   resolveEffectiveDesignSchema,
   validateDesignSchema,
 } from '../src/templates/design-schema.ts';
@@ -119,6 +120,29 @@ describe('THEME_SCHEMES & scheme helpers', () => {
       assert.ok(validRadius.has(scheme.tokens.radiusScale));
       assert.ok(validFont.has(scheme.tokens.fontFamily));
       assert.ok(validDensity.has(scheme.tokens.density));
+
+      if (scheme.id === 'default') {
+        assert.equal(scheme.mode, undefined);
+        assert.equal(scheme.palette, undefined);
+      } else {
+        assert.ok(scheme.mode === 'dark' || scheme.mode === 'light', `invalid mode for ${scheme.id}`);
+        assert.ok(scheme.palette, `missing palette for ${scheme.id}`);
+        for (const key of [
+          'canvas',
+          'surface',
+          'surfaceElevated',
+          'text',
+          'textMuted',
+          'border',
+          'accent',
+          'accentForeground',
+        ]) {
+          assert.match(scheme.palette[key], hexRe, `invalid palette.${key} for ${scheme.id}`);
+        }
+        assert.equal(scheme.palette.canvas, scheme.swatchBg);
+        assert.equal(scheme.palette.accent, scheme.swatchAccent);
+        assert.equal(scheme.palette.border, scheme.swatchBorder);
+      }
     }
 
     assert.equal(THEME_SCHEMES[0].id, 'default');
@@ -134,12 +158,13 @@ describe('THEME_SCHEMES & scheme helpers', () => {
     assert.equal(getThemeSchemeById('nonexistent'), undefined);
   });
 
-  it('applyThemeScheme applies preset tokens while preserving copy and resets on default or unknown id', () => {
+  it('applyThemeScheme applies preset tokens with schemeId while preserving copy and resets without schemeId on default or unknown id', () => {
     const base = createDefaultCustomization(makeMeta());
     base.copy.clusterName = 'eu-west-2';
 
     const applied = applyThemeScheme(base, 'phosphor-noc');
     assert.deepEqual(applied.tokens, {
+      schemeId: 'phosphor-noc',
       accentColor: '#22C55E',
       radiusScale: 'sharp',
       fontFamily: 'mono',
@@ -150,10 +175,12 @@ describe('THEME_SCHEMES & scheme helpers', () => {
 
     const resetDefault = applyThemeScheme(applied, 'default');
     assert.deepEqual(resetDefault.tokens, DEFAULT_THEME_TOKENS);
+    assert.equal('schemeId' in resetDefault.tokens, false);
     assert.deepEqual(resetDefault.copy, { clusterName: 'eu-west-2' });
 
     const resetUnknown = applyThemeScheme(applied, 'does-not-exist');
     assert.deepEqual(resetUnknown.tokens, DEFAULT_THEME_TOKENS);
+    assert.equal('schemeId' in resetUnknown.tokens, false);
     assert.deepEqual(resetUnknown.copy, { clusterName: 'eu-west-2' });
   });
 
@@ -175,6 +202,48 @@ describe('THEME_SCHEMES & scheme helpers', () => {
       density: 'comfortable',
     });
     assert.equal(partialMismatch, undefined);
+  });
+
+  it('resolveActiveThemeScheme prioritizes non-default schemeId, returns undefined for default schemeId, and falls back to matchThemeScheme', () => {
+    assert.equal(
+      resolveActiveThemeScheme({
+        schemeId: 'swiss-brutalist',
+        accentColor: '#8B5CF6',
+        radiusScale: 'pill',
+        fontFamily: 'sans',
+        density: 'spacious',
+      })?.id,
+      'swiss-brutalist',
+    );
+    assert.equal(
+      resolveActiveThemeScheme({
+        schemeId: '  DEFAULT ',
+        accentColor: '#38BDF8',
+        radiusScale: 'rounded',
+        fontFamily: 'sans',
+        density: 'comfortable',
+      }),
+      undefined,
+    );
+    assert.equal(
+      resolveActiveThemeScheme({
+        accentColor: '#2563eb',
+        radiusScale: 'balanced',
+        fontFamily: 'sans',
+        density: 'compact',
+      })?.id,
+      'enterprise-blue',
+    );
+    assert.equal(
+      resolveActiveThemeScheme({
+        schemeId: 'unknown',
+        accentColor: '#2563eb',
+        radiusScale: 'balanced',
+        fontFamily: 'sans',
+        density: 'compact',
+      })?.id,
+      'enterprise-blue',
+    );
   });
 });
 
@@ -274,6 +343,62 @@ describe('resolveEffectiveDesignSchema', () => {
     assert.equal(meta.design.geometry.radius, 'rounded-lg (0.5rem)');
   });
 
+  it('applies active theme scheme mode, surface palette, borderStyle, and preserves semantic tokens', () => {
+    const meta = makeMeta();
+    const resolved = resolveEffectiveDesignSchema(meta, {
+      tokens: {
+        schemeId: 'swiss-brutalist',
+        accentColor: '#FF4500',
+        radiusScale: 'sharp',
+        fontFamily: 'mono',
+        density: 'compact',
+      },
+      copy: {},
+    });
+
+    assert.equal(resolved.mode, 'light');
+    assert.equal(resolved.palette.canvas, '#FAFAFA');
+    assert.equal(resolved.palette.surface, '#FFFFFF');
+    assert.equal(resolved.palette.surfaceElevated, '#F4F4F5');
+    assert.equal(resolved.palette.text, '#0A0A0A');
+    assert.equal(resolved.palette.textMuted, '#525252');
+    assert.equal(resolved.palette.border, '#0A0A0A');
+    assert.equal(resolved.palette.accent, '#FF4500');
+    assert.equal(resolved.palette.accentForeground, '#FAFAFA');
+    assert.deepEqual(resolved.palette.semantic, meta.design.palette.semantic);
+    assert.equal(resolved.geometry.borderStyle, '1px solid #0A0A0A');
+
+    // Individual accent override recomputes accentForeground while keeping scheme surface
+    const accentOverride = resolveEffectiveDesignSchema(meta, {
+      tokens: {
+        schemeId: 'swiss-brutalist',
+        accentColor: '#8B5CF6',
+        radiusScale: 'sharp',
+        fontFamily: 'mono',
+        density: 'compact',
+      },
+      copy: {},
+    });
+    assert.equal(accentOverride.palette.canvas, '#FAFAFA');
+    assert.equal(accentOverride.palette.accent, '#8B5CF6');
+    assert.equal(accentOverride.palette.accentForeground, '#FFFFFF');
+
+    // Local 'default' accent revert restores template base accent while keeping scheme surface
+    const defaultAccentRevert = resolveEffectiveDesignSchema(meta, {
+      tokens: {
+        schemeId: 'swiss-brutalist',
+        accentColor: 'default',
+        radiusScale: 'sharp',
+        fontFamily: 'mono',
+        density: 'compact',
+      },
+      copy: {},
+    });
+    assert.equal(defaultAccentRevert.palette.canvas, '#FAFAFA');
+    assert.equal(defaultAccentRevert.palette.accent, '#10B981');
+    assert.equal(defaultAccentRevert.palette.accentForeground, '#09090B');
+  });
+
   it('synthesizes a valid fallback schema when meta.design is omitted', () => {
     const darkMeta = makeMeta({ design: undefined, swatchBg: '#09090B', swatchAccent: '#38BDF8' });
     const darkResolved = resolveEffectiveDesignSchema(darkMeta);
@@ -361,5 +486,29 @@ describe('generateDesignGuideMarkdown', () => {
     assert.ok(md.includes('generous rounded radii'));
     assert.ok(md.includes('Modern geometric sans-serif (font-sans)'));
     assert.ok(md.includes('(--spacing: 0.25rem, balanced padding)'));
+  });
+
+  it('updates surface mode, surface palette rows, and borderStyle in DESIGN.md when switching dark/light scheme', () => {
+    const md = generateDesignGuideMarkdown(makeMeta(), {
+      tokens: {
+        schemeId: 'swiss-brutalist',
+        accentColor: '#FF4500',
+        radiusScale: 'sharp',
+        fontFamily: 'mono',
+        density: 'compact',
+      },
+      copy: {},
+    });
+
+    assert.ok(md.includes('- **Surface Mode:** light'));
+    assert.ok(md.includes('- **Applied Theme Scheme:** Swiss Brutalist (`swiss-brutalist`)'));
+    assert.ok(md.includes('| `canvas` | `#FAFAFA` |'));
+    assert.ok(md.includes('| `surface` | `#FFFFFF` |'));
+    assert.ok(md.includes('| `text` | `#0A0A0A` |'));
+    assert.ok(md.includes('| `border` | `#0A0A0A` |'));
+    assert.ok(md.includes('| `accent` | `#FF4500` |'));
+    assert.ok(md.includes('| `accentForeground` | `#FAFAFA` |'));
+    assert.ok(md.includes('| `semantic.success` | `#10B981` |'));
+    assert.ok(md.includes('- **Border Style:** 1px solid #0A0A0A'));
   });
 });

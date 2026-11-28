@@ -1,5 +1,5 @@
 import { hasActiveCustomization } from './customize';
-import { matchThemeScheme, resolveEffectiveDesignSchema } from './design-schema';
+import { resolveActiveThemeScheme, resolveEffectiveDesignSchema } from './design-schema';
 import type { DesignGuideTarget, TemplateCustomization, TemplateMeta } from './types';
 
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
@@ -68,7 +68,7 @@ export function generateDesignGuideMarkdown(
 ): string {
   const schema = resolveEffectiveDesignSchema(meta, customization);
   const isCustomized = Boolean(customization) && hasActiveCustomization(customization, meta);
-  const matchedScheme = customization ? matchThemeScheme(customization.tokens) : undefined;
+  const matchedScheme = customization ? resolveActiveThemeScheme(customization.tokens) : undefined;
   const overrideParts =
     isCustomized && customization ? formatActiveOverridesSummary(customization, meta) : [];
 

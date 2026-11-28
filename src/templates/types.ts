@@ -81,6 +81,17 @@ export interface TemplateDesignSchema {
   dontRules: string[];
 }
 
+export interface ThemeSchemeSurfacePalette {
+  canvas: string;
+  surface: string;
+  surfaceElevated: string;
+  text: string;
+  textMuted: string;
+  border: string;
+  accent: string;
+  accentForeground: string;
+}
+
 export interface ThemeSchemePreset {
   id: string;
   name: string;
@@ -88,6 +99,8 @@ export interface ThemeSchemePreset {
   swatchBg: string;
   swatchAccent: string;
   swatchBorder: string;
+  mode?: DesignSurfaceMode;
+  palette?: ThemeSchemeSurfacePalette;
   tokens: TemplateThemeTokens;
 }
 
@@ -100,10 +113,23 @@ export interface TemplateCustomField {
 }
 
 export interface TemplateThemeTokens {
+  schemeId?: string;
   accentColor: string;
   radiusScale: RadiusScale;
   fontFamily: FontFamilyChoice;
   density: DensityChoice;
+}
+
+export interface TemplateTokenOverrides {
+  accentColor?: string;
+  radiusScale?: RadiusScale;
+  fontFamily?: FontFamilyChoice;
+  density?: DensityChoice;
+}
+
+export interface PerTemplateOverride {
+  tokens?: TemplateTokenOverrides;
+  copy?: Record<string, string>;
 }
 
 export interface TemplateCustomization {
