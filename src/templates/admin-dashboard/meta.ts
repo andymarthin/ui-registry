@@ -15,7 +15,7 @@ export const meta: TemplateMeta = {
   dependencies: ['tailwindcss', 'lucide-react'],
   targetDir: 'src/components/admin-dashboard',
   defaultInstruction:
-    'Wire datasets, orders, activities, and notifications props to our internal billing & analytics API endpoints without altering layout or styling.',
+    'Wire the dashboard props (datasets, orders, activities, notifications, and auth handlers) to your application data and API endpoints without altering layout or styling.',
   customFields: [
     {
       key: 'brandName',

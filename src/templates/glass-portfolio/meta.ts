@@ -15,7 +15,7 @@ export const meta: TemplateMeta = {
   dependencies: ['tailwindcss', 'lucide-react'],
   targetDir: 'src/components/glass-portfolio',
   defaultInstruction:
-    'Wire your personal bio, metrics, multi-slide project showcases, work history, education, and social links into GlassPortfolioLayout via props without altering the refractive glass surfaces or cosmic midnight palette.',
+    'Wire your bio, metrics, project showcases, experience, and social links via GlassPortfolioLayout props without altering the layout or glass surface styling.',
   customFields: [
     {
       key: 'brandName',

@@ -15,7 +15,7 @@ export const meta: TemplateMeta = {
   dependencies: ['tailwindcss', 'lucide-react'],
   targetDir: 'src/components/homelab-ops',
   defaultInstruction:
-    'Implement a Proxmox homelab and infrastructure NOC dashboard using the Phosphor Terminal Mono template. Preserve the #050505 surface, 1px #1F2937 sharp borders, monospace typography, ASCII block bars, and phosphor green/amber/red telemetry semantics while wiring live cluster metrics and LXC container data through component props.',
+    'Wire your infrastructure nodes, telemetry series, logs, and status metrics via ProxmoxNocTerminal props without altering the monospace layout or design tokens.',
   customFields: [
     {
       key: 'clusterName',

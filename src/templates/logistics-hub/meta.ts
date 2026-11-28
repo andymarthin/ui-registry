@@ -15,7 +15,7 @@ export const meta: TemplateMeta = {
   dependencies: ['tailwindcss', 'lucide-react'],
   targetDir: 'src/components/logistics-hub',
   defaultInstruction:
-    'Build an Enterprise Logistics Hub workspace using LogisticsWorkspace.tsx with live shipment records, operational KPI metrics, status filter tabs, search, CSV export, new shipment creation, and a selectable shipment detail panel.',
+    'Wire your shipment records, KPI metrics, and action handlers via LogisticsWorkspace props without altering the layout, filters, or design tokens.',
   customFields: [
     {
       key: 'workspaceTitle',

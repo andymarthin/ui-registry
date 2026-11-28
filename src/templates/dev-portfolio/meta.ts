@@ -15,7 +15,7 @@ export const meta: TemplateMeta = {
   dependencies: ['tailwindcss', 'lucide-react'],
   targetDir: 'src/components/dev-portfolio',
   defaultInstruction:
-    'Preserve the #F5F2EB cream paper surface, #1C1917 ink, #D6D0C4 hairline dividers, #9A3412 terracotta accents, and font-serif headings. Populate author bio, disciplines, and expandable works via EditorialPortfolioProps.',
+    'Wire your profile, disciplines, and project entries via EditorialPortfolioProps without altering the editorial layout, typography, or design tokens.',
   customFields: [
     {
       key: 'authorName',

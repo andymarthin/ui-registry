@@ -15,7 +15,7 @@ export const meta: TemplateMeta = {
   dependencies: ['tailwindcss', 'lucide-react'],
   targetDir: 'src/components/saas-landing',
   defaultInstruction:
-    'Preserve the exact #FAFAFA surface, #0A0A0A 2px grid borders, 0px sharp corners, and #FF4500 hard-shadow CTAs. Wire your product copy, CLI install command, 4 metrics, and 3 numbered features via SwissLandingProps.',
+    'Wire your product copy, install command, metrics, and feature items via SwissLandingProps without altering the grid layout or design tokens.',
   customFields: [
     {
       key: 'brandName',
