@@ -42,7 +42,7 @@ curl -s https://<your-hub-domain>/r/glass-portfolio.design.md -o DESIGN.md
 
 ### Customize Presets (`THEME_SCHEMES`) & Post-Install `DESIGN.md` Workflow
 
-- **Customize (`Theme Schema`):** Pick one of the 7 built-in `THEME_SCHEMES` presets (`default`, `midnight-glass`, `swiss-brutalist`, `editorial-paper`, `phosphor-noc`, `soft-bento`, `enterprise-blue`) or fine-tune accent color, border radius, font family, density, and copy overrides. Changes live-sync across **Preview** (`?scheme=<id>` / token query params), **Design Guide**, **Agent Raw**, and **1-Line Prompt**.
+- **Customize (`Theme Schema`):** Pick one of the 7 built-in `THEME_SCHEMES` presets (`default`, `midnight-glass`, `swiss-brutalist`, `editorial-paper`, `phosphor-noc`, `soft-bento`, `enterprise-blue`) or fine-tune accent color, border radius, font family, density, and copy overrides. Changes live-sync across **Preview** (`?scheme=<id>` / token query params), **Design Guide**, **Agent Raw**, and **1-Line Prompt**. See [`docs/theme-schemas.md`](docs/theme-schemas.md) to add new presets or author `meta.design`.
 - **Post-install `DESIGN.md` reference:** By default, `/r/<slug>.md` and the **1-Line Prompt** instruct the coding agent to write `DESIGN.md` to the project root (configurable in **1-Line Prompt** via **Design Guide (`DESIGN.md`)**: **Project Root**, **Target Dir** at `<targetDir>/DESIGN.md`, or **Skip**). Future pages, modals, forms, and components consult `DESIGN.md` so the entire app stays visually consistent with the installed template.
 
 ## Adding a New Template
