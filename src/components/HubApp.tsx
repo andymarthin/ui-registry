@@ -48,6 +48,7 @@ import {
 } from '../templates/registry';
 import type { DesignGuideTarget } from '../templates/types';
 import CustomizeMenu from './CustomizeMenu';
+import MarkdownViewer, { type MarkdownViewMode } from './MarkdownViewer';
 
 type CategoryFilter = 'All' | TemplateCategory;
 type WorkspaceTab = 'preview' | 'design' | 'raw' | 'prompt';
@@ -116,6 +117,9 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
 
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('preview');
+  const [designViewMode, setDesignViewMode] =
+    useState<MarkdownViewMode>('preview');
+  const [rawViewMode, setRawViewMode] = useState<MarkdownViewMode>('preview');
   const [viewport, setViewport] = useState<ViewportSize>('desktop');
   const [inspect, setInspect] = useState<boolean>(false);
   const [customizationsBySlug, setCustomizationsBySlug] = useState<
@@ -1209,19 +1213,14 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
                   </div>
 
                   {/* Scrollable DESIGN.md Content */}
-                  <div className="overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950">
-                    <div className="flex items-center justify-between border-b border-zinc-800/80 px-4 py-2.5">
-                      <span className="font-mono text-xs text-zinc-400">
-                        /r/{activeTemplate.meta.slug}.design.md
-                      </span>
-                      <span className="font-mono text-[11px] text-zinc-500">
-                        {effectiveDesignSchema.components.length} pattern(s)
-                      </span>
-                    </div>
-                    <pre className="max-h-[60vh] overflow-auto p-4 font-mono text-xs leading-relaxed text-zinc-300">
-                      <code>{displayDesignGuide}</code>
-                    </pre>
-                  </div>
+                  <MarkdownViewer
+                    markdown={displayDesignGuide}
+                    title={`/r/${activeTemplate.meta.slug}.design.md`}
+                    metaLabel={`${effectiveDesignSchema.components.length} pattern(s)`}
+                    mode={designViewMode}
+                    onModeChange={setDesignViewMode}
+                    maxHeightClass="max-h-[60vh]"
+                  />
                 </div>
               )}
 
@@ -1333,19 +1332,14 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
                     </div>
                   </div>
 
-                  <div className="overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950">
-                    <div className="flex items-center justify-between border-b border-zinc-800/80 px-4 py-2.5">
-                      <span className="font-mono text-xs text-zinc-400">
-                        /r/{activeTemplate.meta.slug}.md
-                      </span>
-                      <span className="font-mono text-[11px] text-zinc-500">
-                        {activeTemplate.files.length} deliverable file(s)
-                      </span>
-                    </div>
-                    <pre className="max-h-[65vh] overflow-auto p-4 font-mono text-xs leading-relaxed text-zinc-300">
-                      <code>{displayMarkdown}</code>
-                    </pre>
-                  </div>
+                  <MarkdownViewer
+                    markdown={displayMarkdown}
+                    title={`/r/${activeTemplate.meta.slug}.md`}
+                    metaLabel={`${activeTemplate.files.length} deliverable file(s)`}
+                    mode={rawViewMode}
+                    onModeChange={setRawViewMode}
+                    maxHeightClass="max-h-[65vh]"
+                  />
                 </div>
               )}
 
