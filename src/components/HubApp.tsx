@@ -137,8 +137,22 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
   >({});
   const [themeDropdownOpen, setThemeDropdownOpen] = useState<boolean>(false);
   const themeDropdownRef = useRef<HTMLDivElement | null>(null);
+  const themeTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const mobileMenuTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const mobileDrawerRef = useRef<HTMLElement | null>(null);
+  const customizeDrawerRef = useRef<HTMLElement | null>(null);
+  const tabRefs = useRef<Record<WorkspaceTab, HTMLButtonElement | null>>({
+    preview: null,
+    design: null,
+    raw: null,
+    prompt: null,
+  });
   const [customizeOpen, setCustomizeOpen] = useState<boolean>(false);
   const previewIframeRef = useRef<HTMLIFrameElement | null>(null);
+  const [schemeUndoSnapshot, setSchemeUndoSnapshot] = useState<{
+    schemeId: string;
+    overridesBySlug: Record<string, PerTemplateOverride>;
+  } | null>(null);
 
   const [targetDir, setTargetDir] = useState<string>(() => {
     const preferred =
@@ -146,12 +160,16 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
     return preferred?.meta.targetDir ?? '';
   });
   const [instruction, setInstruction] = useState<string>('');
+  const targetDirDirtyRef = useRef<boolean>(false);
+  const instructionDirtyRef = useRef<boolean>(false);
   const [strictVerbatim, setStrictVerbatim] = useState<boolean>(true);
   const [bearerAuth, setBearerAuth] = useState<boolean>(false);
   const [designGuideTarget, setDesignGuideTarget] =
     useState<DesignGuideTarget>('root');
 
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [copyErrorKey, setCopyErrorKey] = useState<string | null>(null);
+  const [copyStatusMessage, setCopyStatusMessage] = useState<string>('');
 
   const categoryCounts = useMemo(() => {
     const counts: Record<CategoryFilter, number> = {
@@ -190,10 +208,14 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
 
   useEffect(() => {
     if (!activeTemplate) return;
-    setTargetDir((current) =>
-      current.trim() === '' ? '' : activeTemplate.meta.targetDir,
-    );
-    setInstruction(activeTemplate.meta.defaultInstruction);
+    if (!targetDirDirtyRef.current) {
+      setTargetDir((current) =>
+        current.trim() === '' ? '' : activeTemplate.meta.targetDir,
+      );
+    }
+    if (!instructionDirtyRef.current) {
+      setInstruction(activeTemplate.meta.defaultInstruction);
+    }
   }, [activeTemplate?.meta.slug]);
 
   const activeSchemePreset = useMemo(
@@ -235,6 +257,18 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
 
   const handleSelectGlobalScheme = (schemeId: string) => {
     const preset = getThemeSchemeById(schemeId) ?? THEME_SCHEMES[0];
+    if (preset.id === globalSchemeId) return;
+    const hadTokenOverrides = Object.values(overridesBySlug).some(
+      (entry) => entry.tokens && Object.keys(entry.tokens).length > 0,
+    );
+    if (hadTokenOverrides) {
+      setSchemeUndoSnapshot({
+        schemeId: globalSchemeId,
+        overridesBySlug,
+      });
+    } else {
+      setSchemeUndoSnapshot(null);
+    }
     setGlobalSchemeId(preset.id);
     setOverridesBySlug((prev) => {
       let changed = false;
@@ -249,6 +283,13 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
       }
       return changed ? next : prev;
     });
+  };
+
+  const handleUndoSchemeSwitch = () => {
+    if (!schemeUndoSnapshot) return;
+    setGlobalSchemeId(schemeUndoSnapshot.schemeId);
+    setOverridesBySlug(schemeUndoSnapshot.overridesBySlug);
+    setSchemeUndoSnapshot(null);
   };
 
   const handleUpdateLocalToken = <K extends keyof TemplateTokenOverrides>(
@@ -353,26 +394,83 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
 
   useEffect(() => {
     if (!mobileMenuOpen) return;
+    const prevFocus = document.activeElement as HTMLElement | null;
+    const container = mobileDrawerRef.current;
+    const focusables = container
+      ? Array.from(
+          container.querySelectorAll<HTMLElement>(
+            'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
+          ),
+        )
+      : [];
+    focusables[0]?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setMobileMenuOpen(false);
+      if (event.key === 'Escape') {
+        setMobileMenuOpen(false);
+        return;
+      }
+      if (event.key === 'Tab' && focusables.length > 0) {
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last?.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first?.focus();
+        }
+      }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      (mobileMenuTriggerRef.current ?? prevFocus)?.focus();
+    };
   }, [mobileMenuOpen]);
 
   useEffect(() => {
     if (!customizeOpen) return;
+    const prevFocus = document.activeElement as HTMLElement | null;
+    const container = customizeDrawerRef.current;
+    const focusables = container
+      ? Array.from(
+          container.querySelectorAll<HTMLElement>(
+            'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
+          ),
+        )
+      : [];
+    focusables[0]?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setCustomizeOpen(false);
+      if (event.key === 'Escape') {
+        setCustomizeOpen(false);
+        return;
+      }
+      if (event.key === 'Tab' && focusables.length > 0 && container?.offsetParent !== null) {
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last?.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first?.focus();
+        }
+      }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      prevFocus?.focus();
+    };
   }, [customizeOpen]);
 
   useEffect(() => {
     if (!themeDropdownOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setThemeDropdownOpen(false);
+      if (event.key === 'Escape') {
+        setThemeDropdownOpen(false);
+        themeTriggerRef.current?.focus();
+      }
     };
     const onPointerDown = (event: MouseEvent) => {
       if (
@@ -389,6 +487,57 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
       window.removeEventListener('mousedown', onPointerDown);
     };
   }, [themeDropdownOpen]);
+
+  useEffect(() => {
+    if (!schemeUndoSnapshot) return;
+    const timer = window.setTimeout(() => setSchemeUndoSnapshot(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [schemeUndoSnapshot]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const urlSlug = params.get('template');
+    if (urlSlug && templates.some((t) => t.meta.slug === urlSlug)) {
+      setSelectedSlug(urlSlug);
+    }
+    const urlTab = params.get('tab');
+    if (
+      urlTab === 'preview' ||
+      urlTab === 'design' ||
+      urlTab === 'raw' ||
+      urlTab === 'prompt'
+    ) {
+      setActiveTab(urlTab);
+    }
+    const urlViewport = params.get('viewport');
+    if (
+      urlViewport === 'desktop' ||
+      urlViewport === 'tablet' ||
+      urlViewport === 'mobile'
+    ) {
+      setViewport(urlViewport);
+    }
+    const urlScheme = params.get('scheme');
+    if (urlScheme && getThemeSchemeById(urlScheme)) {
+      setGlobalSchemeId(urlScheme);
+    }
+  }, [templates]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !activeTemplate) return;
+    const params = new URLSearchParams(window.location.search);
+    params.set('template', activeTemplate.meta.slug);
+    params.set('tab', activeTab);
+    params.set('viewport', viewport);
+    if (globalSchemeId !== 'default') {
+      params.set('scheme', globalSchemeId);
+    } else {
+      params.delete('scheme');
+    }
+    const nextUrl = `${window.location.pathname}?${params.toString()}`;
+    window.history.replaceState(null, '', nextUrl);
+  }, [activeTemplate?.meta.slug, activeTab, viewport, globalSchemeId]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -460,6 +609,17 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
       }),
     [baseUrl, detectedOrigin],
   );
+
+  const baseUrlInvalid = useMemo(() => {
+    const trimmed = baseUrl.trim();
+    if (!trimmed) return false;
+    try {
+      const parsed = new URL(trimmed);
+      return parsed.protocol !== 'http:' && parsed.protocol !== 'https:';
+    } catch {
+      return true;
+    }
+  }, [baseUrl]);
 
   const rawManifestUrl = activeTemplate
     ? buildRawManifestUrl(cleanBaseUrl, activeTemplate.meta.slug)
@@ -552,10 +712,27 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
     URL.revokeObjectURL(objectUrl);
   };
 
+  const buildCurlCommand = (url: string, outputFlag?: string) => {
+    const authPart =
+      bearerAuthAvailable && bearerAuth
+        ? ' -H "Authorization: Bearer $UI_HUB_TOKEN"'
+        : '';
+    return `curl -s${authPart} ${url}${outputFlag ? ` ${outputFlag}` : ''}`;
+  };
+
   const triggerCopy = async (key: string, text: string) => {
     const ok = await copyToClipboard(text);
-    if (!ok) return;
+    if (!ok) {
+      setCopyErrorKey(key);
+      setCopyStatusMessage('Copy failed — please copy manually.');
+      window.setTimeout(() => {
+        setCopyErrorKey((current) => (current === key ? null : current));
+      }, 3000);
+      return;
+    }
+    setCopyErrorKey((current) => (current === key ? null : current));
     setCopiedKey(key);
+    setCopyStatusMessage('Copied to clipboard.');
     window.setTimeout(() => {
       setCopiedKey((current) => (current === key ? null : current));
     }, 1800);
@@ -575,7 +752,7 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
         <button
           type="button"
           onClick={() => setMobileMenuOpen(false)}
-          className="inline-flex h-7 w-7 items-center justify-center rounded-md text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 lg:hidden"
+          className="inline-flex h-9 w-9 items-center justify-center rounded-md text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 lg:hidden"
           aria-label="Close template drawer"
         >
           <X className="h-4 w-4" />
@@ -587,7 +764,7 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
         className="flex-1 space-y-1.5 overflow-y-auto p-3"
       >
         {filteredTemplates.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-zinc-800 p-4 text-center text-xs text-zinc-500">
+          <div className="rounded-lg border border-dashed border-zinc-800 p-4 text-center text-xs text-zinc-400">
             No templates in {activeCategory}.
           </div>
         ) : (
@@ -639,7 +816,7 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
                       </span>
                     </div>
 
-                    <div className="mt-2 truncate font-mono text-[11px] text-zinc-500 group-hover:text-zinc-400">
+                    <div className="mt-2 truncate font-mono text-[11px] text-zinc-400 group-hover:text-zinc-300">
                       /r/{entry.meta.slug}.md
                     </div>
                   </div>
@@ -661,14 +838,18 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
 
   return (
     <div className="flex min-h-screen flex-col bg-[#0A0A0B] text-zinc-100">
+      <span role="status" aria-live="polite" className="sr-only">
+        {copyStatusMessage}
+      </span>
       {/* Top Bar */}
       <header className="sticky top-0 z-30 border-b border-zinc-800/90 bg-[#0A0A0B]/90 backdrop-blur-md">
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 lg:px-6">
           <div className="flex items-center gap-3">
             <button
+              ref={mobileMenuTriggerRef}
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-700 hover:text-zinc-100 lg:hidden"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-700 hover:text-zinc-100 lg:hidden"
               aria-label="Open templates menu"
             >
               <Menu className="h-4 w-4" />
@@ -682,7 +863,7 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
                 <h1 className="text-sm font-semibold tracking-tight text-zinc-100">
                   UI Template Hub
                 </h1>
-                <p className="hidden text-[11px] text-zinc-500 sm:block">
+                <p className="hidden text-[11px] text-zinc-400 sm:block">
                   Live multi-viewport previews &amp; agent manifests
                 </p>
               </div>
@@ -703,14 +884,28 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
               type="url"
               value={baseUrl}
               onChange={(e) => setBaseUrl(e.target.value)}
+              aria-invalid={baseUrlInvalid}
+              aria-describedby={baseUrlInvalid ? 'hub-base-url-error' : undefined}
               placeholder={
                 ENV_BASE_URL ||
                 detectedOrigin ||
                 'Auto-detected from current host'
               }
               spellCheck={false}
-              className="h-8 min-w-0 flex-1 rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 font-mono text-xs text-zinc-200 placeholder:text-zinc-600 focus:border-zinc-600 focus:outline-none sm:w-64 sm:flex-initial"
+              className={`h-9 min-w-0 flex-1 rounded-lg border bg-zinc-950 px-2.5 font-mono text-xs text-zinc-200 placeholder:text-zinc-500 focus:outline-none focus-visible:ring-2 sm:w-64 sm:flex-initial ${
+                baseUrlInvalid
+                  ? 'border-rose-500/70 focus:border-rose-400 focus-visible:ring-rose-500/60'
+                  : 'border-zinc-800 focus:border-zinc-600 focus-visible:ring-sky-500/60'
+              }`}
             />
+            {baseUrlInvalid && (
+              <span
+                id="hub-base-url-error"
+                className="text-[11px] font-medium text-rose-300"
+              >
+                Enter a valid http(s) URL
+              </span>
+            )}
             <span
               aria-hidden="true"
               className="hidden h-4 w-px bg-zinc-800 sm:inline-block"
@@ -721,7 +916,7 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
               rel="noopener noreferrer"
               aria-label="View source repository on GitHub"
               title="andymarthin/ui-registry on GitHub"
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-950 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-700 hover:bg-zinc-900 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-500/70 md:w-auto md:px-2.5"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-950 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-700 hover:bg-zinc-900 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-500/70 md:w-auto md:px-2.5"
             >
               <svg
                 viewBox="0 0 24 24"
@@ -778,13 +973,21 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
 
         {/* Mobile Slide-Over Drawer */}
         {mobileMenuOpen && (
-          <div className="fixed inset-0 z-50 flex lg:hidden">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Template catalog"
+            className="fixed inset-0 z-50 flex lg:hidden"
+          >
             <div
               className="fixed inset-0 bg-black/70 backdrop-blur-xs"
               onClick={() => setMobileMenuOpen(false)}
               aria-hidden="true"
             />
-            <aside className="relative z-10 flex h-full w-80 max-w-[85vw] flex-col border-r border-zinc-800 bg-[#0A0A0B] shadow-2xl">
+            <aside
+              ref={mobileDrawerRef}
+              className="relative z-10 flex h-full w-80 max-w-[85vw] flex-col border-r border-zinc-800 bg-[#0A0A0B] shadow-2xl"
+            >
               {renderSidebarList()}
             </aside>
           </div>
@@ -831,7 +1034,7 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
                     </p>
 
                     <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                      <span className="text-[11px] font-medium text-zinc-500">
+                      <span className="text-[11px] font-medium text-zinc-400">
                         Dependencies:
                       </span>
                       {activeTemplate.meta.dependencies.length > 0 ? (
@@ -844,7 +1047,7 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
                           </span>
                         ))
                       ) : (
-                        <span className="font-mono text-[11px] text-zinc-500">
+                        <span className="font-mono text-[11px] text-zinc-400">
                           None
                         </span>
                       )}
@@ -858,6 +1061,7 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
                       className="relative flex flex-wrap items-center justify-between gap-2 xl:justify-end"
                     >
                       <button
+                        ref={themeTriggerRef}
                         type="button"
                         aria-haspopup="listbox"
                         aria-expanded={themeDropdownOpen}
@@ -907,7 +1111,7 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
                           </span>
                         )}
                         <ChevronDown
-                          className={`h-3.5 w-3.5 shrink-0 text-zinc-400 transition-transform ${
+                          className={`h-3.5 w-3.5 shrink-0 text-zinc-400 transition-transform motion-reduce:transition-none ${
                             themeDropdownOpen ? 'rotate-180' : ''
                           }`}
                         />
@@ -917,6 +1121,33 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
                         <div
                           role="listbox"
                           aria-label="Universal Theme Schema"
+                          onKeyDown={(e) => {
+                            const buttons = Array.from(
+                              e.currentTarget.querySelectorAll<HTMLButtonElement>(
+                                '[role="option"]',
+                              ),
+                            );
+                            if (buttons.length === 0) return;
+                            const activeIdx = buttons.indexOf(
+                              document.activeElement as HTMLButtonElement,
+                            );
+                            if (e.key === 'ArrowDown') {
+                              e.preventDefault();
+                              buttons[(activeIdx + 1) % buttons.length]?.focus();
+                            } else if (e.key === 'ArrowUp') {
+                              e.preventDefault();
+                              buttons[
+                                (activeIdx - 1 + buttons.length) %
+                                  buttons.length
+                              ]?.focus();
+                            } else if (e.key === 'Home') {
+                              e.preventDefault();
+                              buttons[0]?.focus();
+                            } else if (e.key === 'End') {
+                              e.preventDefault();
+                              buttons[buttons.length - 1]?.focus();
+                            }
+                          }}
                           className="absolute top-full left-0 z-40 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-zinc-800 bg-[#0A0A0B] p-2 shadow-2xl ring-1 ring-white/5 sm:right-0 sm:left-auto"
                         >
                           <div className="mb-1.5 flex items-center justify-between gap-2 px-2 py-1">
@@ -1021,18 +1252,57 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
                           </div>
                         </div>
                       )}
+                      {schemeUndoSnapshot && (
+                        <div className="flex items-center gap-2 rounded-lg border border-amber-500/35 bg-amber-950/35 px-2.5 py-1 text-[11px] text-amber-200">
+                          <span>Local token overrides cleared.</span>
+                          <button
+                            type="button"
+                            onClick={handleUndoSchemeSwitch}
+                            className="font-semibold text-amber-100 underline hover:text-white"
+                          >
+                            Undo
+                          </button>
+                        </div>
+                      )}
                     </div>
 
                     {/* 4 Workspace Tabs */}
                     <div
                       role="tablist"
                       aria-label="Workspace views"
+                      onKeyDown={(e) => {
+                        const order: WorkspaceTab[] = [
+                          'preview',
+                          'design',
+                          'raw',
+                          'prompt',
+                        ];
+                        const idx = order.indexOf(activeTab);
+                        if (e.key === 'ArrowRight') {
+                          e.preventDefault();
+                          const nextTab = order[(idx + 1) % order.length];
+                          setActiveTab(nextTab);
+                          tabRefs.current[nextTab]?.focus();
+                        } else if (e.key === 'ArrowLeft') {
+                          e.preventDefault();
+                          const prevTab =
+                            order[(idx - 1 + order.length) % order.length];
+                          setActiveTab(prevTab);
+                          tabRefs.current[prevTab]?.focus();
+                        }
+                      }}
                       className="inline-flex w-full shrink-0 flex-wrap rounded-xl border border-zinc-800 bg-zinc-950 p-1 sm:w-auto sm:flex-nowrap"
                     >
                       <button
+                        ref={(el) => {
+                          tabRefs.current.preview = el;
+                        }}
+                        id="tab-preview"
                         type="button"
                         role="tab"
+                        tabIndex={activeTab === 'preview' ? 0 : -1}
                         aria-selected={activeTab === 'preview'}
+                        aria-controls="panel-preview"
                         onClick={() => setActiveTab('preview')}
                         className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap transition sm:flex-initial ${
                           activeTab === 'preview'
@@ -1044,9 +1314,15 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
                         Live Preview
                       </button>
                       <button
+                        ref={(el) => {
+                          tabRefs.current.design = el;
+                        }}
+                        id="tab-design"
                         type="button"
                         role="tab"
+                        tabIndex={activeTab === 'design' ? 0 : -1}
                         aria-selected={activeTab === 'design'}
+                        aria-controls="panel-design"
                         onClick={() => setActiveTab('design')}
                         className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap transition sm:flex-initial ${
                           activeTab === 'design'
@@ -1058,9 +1334,15 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
                         Design Guide
                       </button>
                       <button
+                        ref={(el) => {
+                          tabRefs.current.raw = el;
+                        }}
+                        id="tab-raw"
                         type="button"
                         role="tab"
+                        tabIndex={activeTab === 'raw' ? 0 : -1}
                         aria-selected={activeTab === 'raw'}
+                        aria-controls="panel-raw"
                         onClick={() => setActiveTab('raw')}
                         className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap transition sm:flex-initial ${
                           activeTab === 'raw'
@@ -1072,9 +1354,15 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
                         Agent Raw
                       </button>
                       <button
+                        ref={(el) => {
+                          tabRefs.current.prompt = el;
+                        }}
+                        id="tab-prompt"
                         type="button"
                         role="tab"
+                        tabIndex={activeTab === 'prompt' ? 0 : -1}
                         aria-selected={activeTab === 'prompt'}
+                        aria-controls="panel-prompt"
                         onClick={() => setActiveTab('prompt')}
                         className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap transition sm:flex-initial ${
                           activeTab === 'prompt'
@@ -1092,7 +1380,12 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
 
               {/* Tab 1: Live Preview */}
               {activeTab === 'preview' && (
-                <div className="flex flex-1 flex-col">
+                <div
+                  id="panel-preview"
+                  role="tabpanel"
+                  aria-labelledby="tab-preview"
+                  className="flex flex-1 flex-col"
+                >
                   {/* Preview Toolbar */}
                   <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800/80 bg-[#0A0A0B] px-4 py-2.5 lg:px-6">
                     <div className="flex items-center gap-2">
@@ -1135,7 +1428,7 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
                         </button>
                       </div>
 
-                      <span className="hidden font-mono text-[11px] text-zinc-500 sm:inline">
+                      <span className="hidden font-mono text-[11px] text-zinc-400 sm:inline">
                         {viewportWidthStyle}
                       </span>
                     </div>
@@ -1192,7 +1485,7 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
                           }`}
                         >
                           <span
-                            className={`h-3 w-3 rounded-full bg-white transition-transform ${
+                            className={`h-3 w-3 rounded-full bg-white transition-transform motion-reduce:transition-none ${
                               inspect ? 'translate-x-3' : 'translate-x-0'
                             }`}
                           />
@@ -1206,7 +1499,7 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
                     <div className="min-w-0 flex-1 overflow-auto bg-[#0E0E11] p-3 sm:p-5 lg:p-6">
                       <div
                         style={{ width: viewportWidthStyle, maxWidth: '100%' }}
-                        className={`mx-auto overflow-hidden transition-[width] duration-300 ease-out ${
+                        className={`mx-auto overflow-hidden transition-[width] duration-300 ease-out motion-reduce:transition-none ${
                           viewport === 'desktop'
                             ? 'rounded-xl border border-zinc-800/80 shadow-xl'
                             : 'rounded-2xl border-2 border-zinc-700/80 shadow-2xl ring-1 ring-white/5'
@@ -1254,13 +1547,21 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
 
                     {/* Smaller Screen Slide-Over Drawer */}
                     {customizeOpen && (
-                      <div className="fixed inset-0 z-50 flex justify-end lg:hidden">
+                      <div
+                        role="dialog"
+                        aria-modal="true"
+                        aria-label="Customize template"
+                        className="fixed inset-0 z-50 flex justify-end lg:hidden"
+                      >
                         <div
                           className="fixed inset-0 bg-black/70 backdrop-blur-xs"
                           onClick={() => setCustomizeOpen(false)}
                           aria-hidden="true"
                         />
-                        <aside className="relative z-10 flex h-full w-80 max-w-[90vw] flex-col border-l border-zinc-800 bg-[#0A0A0B] shadow-2xl">
+                        <aside
+                          ref={customizeDrawerRef}
+                          className="relative z-10 flex h-full w-80 max-w-[90vw] flex-col border-l border-zinc-800 bg-[#0A0A0B] shadow-2xl"
+                        >
                           <CustomizeMenu
                             template={activeTemplate}
                             customization={activeCustomization}
@@ -1287,7 +1588,12 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
 
               {/* Tab 2: Design Guide */}
               {activeTab === 'design' && effectiveDesignSchema && (
-                <div className="flex-1 space-y-4 overflow-y-auto p-4 lg:p-6">
+                <div
+                  id="panel-design"
+                  role="tabpanel"
+                  aria-labelledby="tab-design"
+                  className="flex-1 space-y-4 overflow-y-auto p-4 lg:p-6"
+                >
                   {isCustomized && (
                     <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-sky-500/30 bg-sky-950/25 px-4 py-2.5">
                       <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -1476,7 +1782,7 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
                   {/* Raw Design Guide Endpoint Bar */}
                   <div className="flex flex-col gap-3 rounded-xl border border-zinc-800 bg-zinc-950 p-4 sm:flex-row sm:items-center sm:justify-between">
                     <div className="min-w-0">
-                      <div className="text-[11px] font-medium tracking-wider text-zinc-500 uppercase">
+                      <div className="text-[11px] font-medium tracking-wider text-zinc-400 uppercase">
                         Design Guide Endpoint
                       </div>
                       <div className="mt-1 truncate font-mono text-xs text-zinc-200 sm:text-sm">
@@ -1504,7 +1810,7 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
                         onClick={() =>
                           triggerCopy(
                             'design-curl',
-                            `curl -s ${designGuideUrl} -o DESIGN.md`,
+                            buildCurlCommand(designGuideUrl, '-o DESIGN.md'),
                           )
                         }
                         className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-zinc-700 hover:bg-zinc-800"
@@ -1514,6 +1820,8 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
                             <Check className="h-3.5 w-3.5 text-emerald-400" />
                             <span>Copied curl</span>
                           </>
+                        ) : copyErrorKey === 'design-curl' ? (
+                          <span className="text-rose-300">Copy Failed</span>
                         ) : (
                           <>
                             <Copy className="h-3.5 w-3.5 text-zinc-400" />
@@ -1543,6 +1851,8 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
                             <Check className="h-3.5 w-3.5 text-emerald-600" />
                             <span>Copied Markdown</span>
                           </>
+                        ) : copyErrorKey === 'design-md' ? (
+                          <span className="text-rose-700">Copy Failed</span>
                         ) : (
                           <>
                             <Copy className="h-3.5 w-3.5" />
@@ -1560,14 +1870,19 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
                     metaLabel={`${effectiveDesignSchema.components.length} pattern(s)`}
                     mode={designViewMode}
                     onModeChange={setDesignViewMode}
-                    maxHeightClass="max-h-[60vh]"
+                    maxHeightClass=""
                   />
                 </div>
               )}
 
               {/* Tab 3: Agent Raw */}
               {activeTab === 'raw' && (
-                <div className="flex-1 space-y-4 overflow-y-auto p-4 lg:p-6">
+                <div
+                  id="panel-raw"
+                  role="tabpanel"
+                  aria-labelledby="tab-raw"
+                  className="flex-1 space-y-4 overflow-y-auto p-4 lg:p-6"
+                >
                   {isCustomized && (
                     <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-sky-500/30 bg-sky-950/25 px-4 py-2.5">
                       <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -1623,7 +1938,7 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
 
                   <div className="flex flex-col gap-3 rounded-xl border border-zinc-800 bg-zinc-950 p-4 sm:flex-row sm:items-center sm:justify-between">
                     <div className="min-w-0">
-                      <div className="text-[11px] font-medium tracking-wider text-zinc-500 uppercase">
+                      <div className="text-[11px] font-medium tracking-wider text-zinc-400 uppercase">
                         Raw Endpoint
                       </div>
                       <div className="mt-1 truncate font-mono text-xs text-zinc-200 sm:text-sm">
@@ -1649,7 +1964,10 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
                       <button
                         type="button"
                         onClick={() =>
-                          triggerCopy('raw-url', `curl -s ${rawManifestUrl}`)
+                          triggerCopy(
+                            'raw-url',
+                            buildCurlCommand(rawManifestUrl),
+                          )
                         }
                         className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-zinc-700 hover:bg-zinc-800"
                       >
@@ -1658,6 +1976,8 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
                             <Check className="h-3.5 w-3.5 text-emerald-400" />
                             <span>Copied curl</span>
                           </>
+                        ) : copyErrorKey === 'raw-url' ? (
+                          <span className="text-rose-300">Copy Failed</span>
                         ) : (
                           <>
                             <Copy className="h-3.5 w-3.5 text-zinc-400" />
@@ -1676,6 +1996,8 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
                             <Check className="h-3.5 w-3.5 text-emerald-600" />
                             <span>Copied Markdown</span>
                           </>
+                        ) : copyErrorKey === 'raw-md' ? (
+                          <span className="text-rose-700">Copy Failed</span>
                         ) : (
                           <>
                             <Copy className="h-3.5 w-3.5" />
@@ -1692,14 +2014,19 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
                     metaLabel={`${activeTemplate.files.length} deliverable file(s)`}
                     mode={rawViewMode}
                     onModeChange={setRawViewMode}
-                    maxHeightClass="max-h-[65vh]"
+                    maxHeightClass=""
                   />
                 </div>
               )}
 
               {/* Tab 4: 1-Line Prompt */}
               {activeTab === 'prompt' && (
-                <div className="flex-1 overflow-y-auto p-4 lg:p-6">
+                <div
+                  id="panel-prompt"
+                  role="tabpanel"
+                  aria-labelledby="tab-prompt"
+                  className="flex-1 overflow-y-auto p-4 lg:p-6"
+                >
                   <div className="mx-auto max-w-4xl space-y-5">
                     <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-5">
                       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
@@ -1778,11 +2105,14 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
                             id="prompt-target-dir"
                             type="text"
                             value={targetDir}
-                            onChange={(e) => setTargetDir(e.target.value)}
+                            onChange={(e) => {
+                              targetDirDirtyRef.current = true;
+                              setTargetDir(e.target.value);
+                            }}
                             placeholder={`Auto-detect project structure (default: ${activeTemplate.meta.targetDir})`}
-                            className="w-full rounded-lg border border-zinc-800 bg-[#0A0A0B] px-3 py-2 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-zinc-600 focus:outline-none"
+                            className="w-full rounded-lg border border-zinc-800 bg-[#0A0A0B] px-3 py-2 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60"
                           />
-                          <p className="mt-1.5 text-[11px] text-zinc-500">
+                          <p className="mt-1.5 text-[11px] text-zinc-400">
                             {targetDir.trim() === ''
                               ? "Auto-detect active — the agent will place files using your repository's existing folder structure."
                               : 'Edit to match your project structure, or click Auto-detect to let the agent choose.'}
@@ -1800,8 +2130,11 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
                             id="prompt-instruction"
                             rows={3}
                             value={instruction}
-                            onChange={(e) => setInstruction(e.target.value)}
-                            className="w-full rounded-lg border border-zinc-800 bg-[#0A0A0B] px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-zinc-600 focus:outline-none"
+                            onChange={(e) => {
+                              instructionDirtyRef.current = true;
+                              setInstruction(e.target.value);
+                            }}
+                            className="w-full rounded-lg border border-zinc-800 bg-[#0A0A0B] px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60"
                           />
                         </div>
 
@@ -1811,7 +2144,7 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
                               <BookOpen className="h-3.5 w-3.5 text-zinc-500" />
                               Design Guide (DESIGN.md)
                             </span>
-                            <span className="font-mono text-[11px] text-zinc-500">
+                            <span className="font-mono text-[11px] text-zinc-400">
                               {designGuideTarget === 'root'
                                 ? 'DESIGN.md'
                                 : designGuideTarget === 'targetDir'
@@ -1849,8 +2182,8 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
                               );
                             })}
                           </div>
-                          <p className="mt-1.5 text-[11px] text-zinc-500">
-                            Writes <code className="font-mono text-zinc-400">DESIGN.md</code> as the persistent design reference after install so future pages, modals, and forms match this template.
+                          <p className="mt-1.5 text-[11px] text-zinc-400">
+                            Writes <code className="font-mono text-zinc-300">DESIGN.md</code> as the persistent design reference after install so future pages, modals, and forms match this template.
                           </p>
                         </div>
 
@@ -1942,7 +2275,7 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
                           <div className="text-xs font-medium text-zinc-200">
                             Ready-to-Paste 1-Line Prompt
                           </div>
-                          <div className="text-[11px] text-zinc-500">
+                          <div className="text-[11px] text-zinc-400">
                             Paste directly into Claude Code, Codex, Cursor, or
                             any terminal agent
                           </div>
@@ -1958,6 +2291,8 @@ export default function HubApp({ bearerAuthAvailable = false }: HubAppProps) {
                               <Check className="h-3.5 w-3.5 text-emerald-600" />
                               <span>Copied Prompt</span>
                             </>
+                          ) : copyErrorKey === 'prompt' ? (
+                            <span className="text-rose-700">Copy Failed</span>
                           ) : (
                             <>
                               <Copy className="h-3.5 w-3.5" />
