@@ -96,6 +96,7 @@ export const meta: TemplateMeta = {
       'RevenueChartCard (interactive SVG bar+line Revenue vs. Expenses chart + Acquisition Channel Mix progress bars)',
       'ActivityFeedCard (scrollable actor feed with category badges and 2x2 Quick Actions grid with Done feedback)',
       'OrdersTableCard (searchable, status-filtered, sortable, paginated table with accessible slide-over Order Detail drawer)',
+      'AuthPanel (Sign In, Create Account, and Password Reset views with inline validation and password visibility toggle)',
     ],
     doRules: [
       'Place white (#FFFFFF) rounded-xl cards with border-slate-200/90 and shadow-xs on the #F8FAFC (slate-50) canvas.',
